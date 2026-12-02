@@ -2,9 +2,9 @@
 
 <img width="500" alt="Advanced Web Tools Framework" src="https://github.com/user-attachments/assets/0aff0cb0-4993-446b-b66e-f6d18350cd45" />
 
-### One platform. Endless applications.
+### A PHP Framework. A complete CMS. One application ecosystem.
 
-A modular, self-hosted PHP framework designed to run, connect, and extend independent applications within a shared environment.
+Advanced Web Tools (AWT) is a self-hosted, modular PHP framework with a complete, package-based CMS. Both share the same foundation, allowing independent applications to run together on a single installation.
 
 **Build once. Deploy anywhere with AWT. Never touch the core.**
 
@@ -19,19 +19,18 @@ A modular, self-hosted PHP framework designed to run, connect, and extend indepe
 
 ---
 
-## What is Advanced Web Tools?
+## Two ways to get started. One shared foundation.
 
-AWT is more than a framework for building individual web applications. It provides a shared environment where independently developed applications can coexist, communicate, and extend each other.
+| AWT CMS | AWT Framework |
+| --- | --- |
+| A ready-to-use content management system with visual page building, themes, user management, and installable applications. | A modular PHP application platform for building, distributing, and connecting independent applications. |
+| For website owners, content creators, and designers. | For developers building custom applications and reusable services. |
 
-Instead of deploying an entire framework for every application, developers build installable packages that run on top of AWT.
+The CMS is built entirely from installable packages running on the AWT Framework. There is no separate CMS core.
 
-**For users**
+**For users:** This means having a complete CMS, a note-taking app, project management tools, and virtually any other compatible application within a single, unified platform, where applications can work together rather than operate in isolation.
 
-This means having a complete CMS, a note-taking app, project management tools, and virtually any other compatible application within a single, unified platform, where applications can work together rather than operate in isolation.
-
-**For developers**
-
-This means that an application can be built once, distributed as an independent package, and installed on any compatible AWT-powered instance. Applications can leverage existing services, communicate with other installed applications, and extend their functionality without modifying the framework core.
+**For developers:** An application can be built once, distributed as an independent package, and installed on any compatible AWT-powered instance. Applications can leverage existing services, communicate with other installed applications, and extend their functionality without modifying the framework core.
 
 ---
 
