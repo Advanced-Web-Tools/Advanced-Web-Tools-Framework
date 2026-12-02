@@ -2,143 +2,238 @@
 
 <img width="500" alt="Advanced Web Tools Framework" src="https://github.com/user-attachments/assets/0aff0cb0-4993-446b-b66e-f6d18350cd45" />
 
+### One platform. Endless applications.
 
-### Build through packages. Scale without touching the core.
+A modular, self-hosted PHP framework designed to run, connect, and extend independent applications within a shared environment.
 
-A modular PHP framework for extensible web applications, reusable services, and content management systems.
+**Build once. Deploy anywhere with AWT. Never touch the core.**
 
-**Package-oriented architecture · Portable deployments · Event-driven extensibility**
+[Website](https://advancedwebtools.com) · [Download](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases/latest) · [Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) · [Marketplace](https://store.advancedwebtools.com)
 
-[Developer Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) · [Download](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases) · [Explore the Ecosystem](https://github.com/Advanced-Web-Tools)
-
-![PHP](https://img.shields.io/badge/PHP-8.3%2B-777BB4?style=flat-square&logo=php&logoColor=white)
-![Architecture](https://img.shields.io/badge/Architecture-Package--oriented-2563EB?style=flat-square)
-![Rendering](https://img.shields.io/badge/Rendering-Server--side-2563EB?style=flat-square)
+![PHP](https://img.shields.io/badge/PHP-8.4%2B-777BB4?style=flat-square&logo=php&logoColor=white)
+![Architecture](https://img.shields.io/badge/Architecture-Package--based-2563EB?style=flat-square)
+![Deployment](https://img.shields.io/badge/Deployment-Self--hosted-2563EB?style=flat-square)
+![Database](https://img.shields.io/badge/Database-SQLite%20%7C%20MySQL%20%7C%20PostgreSQL-2563EB?style=flat-square)
 
 </div>
 
 ---
 
-## Your application. Your packages. One foundation.
+## What is Advanced Web Tools?
 
-Advanced Web Tools puts packages at the center of application development.
+AWT is more than a framework for building individual web applications. It provides a shared environment where independently developed applications can coexist, communicate, and extend each other.
 
-Build complete applications, introduce new services, or extend existing functionality through self-contained packages. AWT provides the runtime and shared infrastructure; your packages provide the behavior.
+Instead of deploying an entire framework for every application, developers build installable packages that run on top of AWT.
 
-Keep application logic separate from the framework, organize features around clear boundaries, and reuse functionality across projects.
+**For users**
 
-## Build once. Deploy as a package.
+This means having a complete CMS, a note-taking app, project management tools, and virtually any other compatible application within a single, unified platform, where applications can work together rather than operate in isolation.
 
-**Your next deployment can be a single ZIP.**
+**For developers**
 
-Develop your application as an AWT package, bundle it into a ZIP archive, and install it on any compatible AWT instance with the required dependencies.
+This means that an application can be built once, distributed as an independent package, and installed on any compatible AWT-powered instance. Applications can leverage existing services, communicate with other installed applications, and extend their functionality without modifying the framework core.
 
-The framework is already there. Ship your application package without transferring the entire framework or rebuilding the installation around it.
+---
 
-Move from development to production, distribute reusable features, or deliver the same application to multiple installations through one portable package.
-
-## Never touch the core again
-
-Your application should grow through features, not framework modifications.
-
-AWT follows a micro-kernel approach: a stable foundation with functionality delivered and extended through packages. Use defined APIs, events, and shared resources to connect independently developed components.
-
-- **Keep upgrades manageable:** Place application code in packages, separate from the framework core.
-- **Build for reuse:** Develop functionality that can serve multiple projects.
-- **Deploy independently:** Distribute your application as a package ZIP to compatible AWT installations.
-- **Extend existing applications:** Introduce features through package integration.
-- **Control the experience:** Render pages on the server and deliver HTML to the browser.
-
-## Everything you need, at one place
-
-| Capability | What it brings to your application |
-| --- | --- |
-| **Package system** | Organize applications, services, and providers into self-contained units inside `awt_packages`. |
-| **Portable packages** | Distribute application functionality as ZIP archives for installation on compatible AWT instances. |
-| **Routing & middleware** | Define request handling with middleware and lazy-loaded controllers. |
-| **Controllers** | Keep request logic organized and reusable. |
-| **Database & ORM** | Work with relational data through a fluent Query Builder and object-relational mapping. |
-| **Migrations** | Manage database schema changes as your application evolves. |
-| **Blade templates** | Build dynamic, server-rendered pages with expressive templates. |
-| **Events** | Connect packages and extend behavior through event-driven integration. |
-| **Caching** | Reuse data and reduce repeated work across application layers. |
-| **Object management** | Register reusable objects and share them within your application. |
-| **Package context** | Access the current package as execution moves between components. |
-| **Virtual file system** | Work with files through a shared abstraction. |
-| **CLI tooling** | Manage packages, routes, and maintenance tasks with the `awt` command. |
-| **Frontend assets** | Start with Bootstrap, Font Awesome, and jQuery included. |
-
-## One framework. Multiple possibilities.
-
-**Web applications**  
-Build server-rendered applications with routing, templates, database access, and reusable business logic.
-
-**Content management systems**  
-Use a package-oriented foundation for themes, editors, administration, and independently developed features.
-
-**Shared services and developer tools**  
-Create reusable capabilities that integrate with applications through explicit interfaces and events.
-
-## Get started
+## Quick Start
 
 AWT requires **PHP 8.4 or newer**.
 
-1. Download AWT from the [releases page](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases).
-2. Configure the framework in `awt_data/config/awt_config.php`.
-3. Point your web server’s document root to `public`.
-4. Open `/` in your browser to run the installer, or use `php awt` and `help install` for CLI setup.
-5. Build your application inside `awt_packages`, or develop it as a separate project with the [AWT Helper plugin for PhpStorm](https://github.com/Advanced-Web-Tools/AWT-Helper-PhpStorm).
+SQLite is supported out of the box, so you do not need a separate database server to get started.
 
-The web installer opens only when `DB_TYPE` is empty and `awt_data/config/awt_db.php` does not exist. It checks PHP extensions, offers SQLite (default), MySQL, or PostgreSQL, and guides you through website settings, an administrator account, and packages. MySQL and PostgreSQL require an existing empty database. SQLite is created automatically.
+### Install on web hosting
 
-Installation profiles implement `installer\profiles\IProfile`. CMS requires an administrator and installs its package dependencies automatically. Framework setup can skip the administrator and add multiple packages from URLs or uploaded ZIP files. Choose **From URL** or **From ZIP**, add packages, then select **Finish adding packages**. Every package installed during setup is enabled.
+No terminal, Git, or Composer required.
 
-The database configuration is published only after setup completes. If a step fails, the installer stays on that step and restores changes from that attempt while keeping earlier settings, accounts, and successfully installed packages. You can retry or choose **Start again** to roll back the entire pending installation. Continue in the same browser to resume setup. Recovery covers database tables, package files, public storage, and framework caches. Package hooks should keep their changes within these managed locations; external services, database routines, and files outside them cannot be restored by the installer.
+1. [Download the latest stable release](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases/latest).
+2. Upload and extract the ZIP archive into your website directory, such as `public_html`.
+3. Restrict access to your unfinished installation, then open your website in a browser using HTTPS.
+4. Follow the installation wizard.
 
-> **Before making your website public:** The web installer does not require a separate setup password. Anyone who reaches an unfinished installation could start setup and take control of the website. Complete installation locally, or restrict access through your hosting provider until setup finishes. The installer closes automatically once `awt_db.php` has been created.
+The supplied `.htaccess` configuration handles routing and access restrictions on compatible Apache hosting environments. For Nginx or other environments that do not enforce these rules, use the dedicated public document root configuration in the installation guide.
 
-Use HTTPS when installing on a remote server, and install packages only from sources you trust. Package installation can execute PHP code with the web server's permissions. The current Framework installer accepts custom package URLs; session locking and CSRF protection do not verify server ownership or make an untrusted package safe.
+### Install locally
 
-### Install packages through the CLI
+Download and extract the latest stable release, or clone the repository:
 
-Extend an existing AWT installation using the `awt` command-line tool.
+```bash
+git clone https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework.git awt
+cd awt
+```
 
-Prepare your package ZIP, use the package installation command for your AWT version, and configure any settings required by the package. Deploy the same archive to other compatible instances as needed.
+Start the PHP development server from the framework directory:
 
-Visit the [developer wiki](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) for CLI commands, package installation instructions, and dependency requirements.
+```bash
+php -S 127.0.0.1:8080 -t public public/index.php
+```
 
-### Easy framework deployment
+Open **http://127.0.0.1:8080** in your browser and follow the installation wizard.
 
-Install a framework though CLI command using `awt` command-lint tool.
+### Choose your installation profile
 
-No need to configure verything manually.
+| Framework | CMS |
+| --- | --- |
+| A lightweight application foundation. | A ready-to-use content management system. |
+| Build and install your own applications. | Build and manage websites visually. |
+| Choose only the packages you need. | Required CMS packages are installed automatically. |
+| Designed for developers. | Designed for users, designers, and developers. |
 
-### Develop with PhpStorm
+Both profiles run on the same framework and can be extended with compatible applications and packages.
 
-Keep your package in its own project with [AWT Helper for PhpStorm](https://github.com/Advanced-Web-Tools/AWT-Helper-PhpStorm).
+> [!IMPORTANT]
+> Restrict public access to unfinished installations until setup is complete. The web installer does not require a separate setup password.
 
-Use a dedicated development workflow while keeping application code separate from the framework installation. Build your package for distribution when it is ready to deploy.
+For detailed requirements, hosting configurations, CLI installation, and troubleshooting, see the **[Installation Guide](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki/Installation-Guide)**.
 
-**Ready to build?** Explore the [developer documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) for framework concepts, APIs, and package development guides.
+---
 
-## Development roadmap
+## How it works
 
-AWT is actively evolving. Current areas of development include:
+AWT provides the runtime, shared infrastructure, and application services. Packages provide the actual functionality.
 
-- Expanded documentation and developer guides
-- Additional built-in CLI commands
-- Security improvements and automated testing
+```mermaid
+graph TD
+    AWT["AWT Framework"]
 
-Follow [releases](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases) for updates, or use [issues](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/issues) to report problems and suggest improvements.
+    AWT --> CMS["CMS"]
+    AWT --> Notes["Notes App"]
+    AWT --> Projects["Project Management"]
+    AWT --> Custom["Custom Applications"]
+
+    CMS <--> Notes
+    Notes <--> Projects
+    Projects <--> Custom
+    Custom <--> CMS
+```
+
+Applications can operate independently while sharing services and communicating through defined integration interfaces. The diagram illustrates possible applications and integrations, not a list of currently available packages.
+
+The CMS itself is built entirely from installable packages. There is no separate CMS core.
+
+---
+
+## Why AWT?
+
+### Build once. Deploy as a package.
+
+Develop your application, bundle it into a ZIP archive, and distribute it to compatible AWT installations.
+
+There is no need to redistribute the entire framework with every application.
+
+### Never touch the core.
+
+AWT follows a micro-kernel approach, keeping application functionality separate from the framework itself.
+
+Applications grow through packages, integrations, and shared services rather than modifications to the core.
+
+### Applications that work together.
+
+Packages can communicate through events, shared objects, services, and defined interfaces.
+
+Developers can extend existing applications, introduce new capabilities, and reuse functionality across the ecosystem.
+
+### Your infrastructure. Your data.
+
+AWT is self-hosted.
+
+Run it on your own computer, shared hosting account, VPS, or dedicated server. You retain control over your applications, data, and infrastructure without relying on a centralized cloud service.
+
+---
+
+## Framework capabilities
+
+| Capability | Description |
+| --- | --- |
+| Package System | Independently installable applications, services, and extensions. |
+| Runtime System | Manage package initialization, execution, and integration. |
+| Routing & Middleware | Flexible request handling and lazy-loaded controllers. |
+| Database & ORM | Query Builder and object-relational mapping. |
+| Database Support | SQLite, MySQL, and PostgreSQL. |
+| Migrations | Manage database schema changes. |
+| Blade Templates | Server-side HTML rendering. |
+| Events | Communication between independently developed packages. |
+| Shared Objects | Reusable objects and services across packages. |
+| Package Context | Access information about the currently executing package. |
+| Virtual File System | Shared filesystem abstractions. |
+| Caching | Reuse data and reduce repeated operations. |
+| CLI | Framework installation, package management, and maintenance. |
+
+---
+
+## Beyond the framework
+
+The AWT ecosystem includes a fully package-based CMS with capabilities such as:
+
+- Visual page building
+- Advanced animations and interactions
+- Visual database query building
+- Reusable components
+- Page and block version control
+- Theme management and customization
+- User and permission management
+- Application and package management
+
+Every capability is provided through packages and can be extended independently.
+
+Explore available packages, applications, and themes on the **[AWT Marketplace](https://store.advancedwebtools.com)**.
+
+---
+
+## Developer Tools
+
+Develop packages in independent projects and deploy them to compatible AWT instances.
+
+| Tool | Description |
+| --- | --- |
+| [AWT Helper for PhpStorm](https://github.com/Advanced-Web-Tools/AWT-Helper-PhpStorm) | Dedicated package development workflow and IDE integration. |
+| AWT CLI | Manage framework installations, packages, routes, and maintenance tasks. |
+| [Developer Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) | Architecture, APIs, runtime concepts, and package development guides. |
+
+### Start building
+
+Explore the [Developer Guide](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki/Developer-Guide) to learn how to create your first application package.
+
+---
+
+## Development Roadmap
+
+AWT is actively evolving, with development currently focused on:
+
+- Framework performance and optimization
+- Security hardening
+- Automated testing
+- Package compatibility
+- PHP ecosystem interoperability
+- Developer experience
+- Documentation
+
+The ecosystem is designed to grow through independently developed applications and community contributions.
+
+---
+
+## Community & Resources
+
+| Resource | Link |
+| --- | --- |
+| Official Website | [advancedwebtools.com](https://advancedwebtools.com) |
+| Marketplace | [store.advancedwebtools.com](https://store.advancedwebtools.com) |
+| GitHub Organization | [Advanced Web Tools](https://github.com/Advanced-Web-Tools) |
+| Documentation | [Developer Wiki](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) |
+| Releases | [Download AWT](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases) |
+| Issues & Suggestions | [GitHub Issues](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/issues) |
+| Instagram | [@advanced_web_tools](https://www.instagram.com/advanced_web_tools/) |
+| Threads | [@advanced_web_tools](https://www.threads.net/@advanced_web_tools) |
 
 ---
 
 <div align="center">
 
-**Part of the [Advanced Web Tools ecosystem](https://github.com/Advanced-Web-Tools)**
+### One foundation. An ecosystem of applications.
+
+**Build once. Deploy as a package. Never touch the core.**
+
+Part of the [Advanced Web Tools ecosystem](https://github.com/Advanced-Web-Tools)
 
 Created and maintained by [Stefan Crkvenjakov · ElStefanos](https://github.com/ElStefanos)
-
-[Read the Developer Wiki →](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki)
 
 </div>
