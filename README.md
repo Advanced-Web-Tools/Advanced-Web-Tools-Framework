@@ -8,16 +8,23 @@ Advanced Web Tools (AWT) is a self-hosted, modular PHP framework with a complete
 
 **Build once. Deploy anywhere with AWT. Never touch the core.**
 
-[Website](https://advancedwebtools.com) · [Download](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases/latest) · [Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) · [Marketplace](https://store.advancedwebtools.com)
+[Website](https://advancedwebtools.com) · [Download](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases/latest) · [Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) · [Marketplace](https://store.advancedwebtools.com) · [Demo](https://demo.advancedwebtools.com)
 
 ![PHP](https://img.shields.io/badge/PHP-8.4%2B-777BB4?style=flat-square&logo=php&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Package--based-2563EB?style=flat-square)
 ![Deployment](https://img.shields.io/badge/Deployment-Self--hosted-2563EB?style=flat-square)
 ![Database](https://img.shields.io/badge/Database-SQLite%20%7C%20MySQL%20%7C%20PostgreSQL-2563EB?style=flat-square)
 
+
 </div>
 
 ---
+
+> **What can you build with AWT? Try it on a page.**
+>
+> Open Quill, move a block, and preview your changes. No installation required.
+>
+> **[Launch the AWT CMS live demo →](https://demo.advancedwebtools.com)**
 
 ## Two ways to get started. One shared foundation.
 
