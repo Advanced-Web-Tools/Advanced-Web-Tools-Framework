@@ -17,4 +17,5 @@ public_html.code-workspace
 /awt_db.sqlite
 /awt_db.sqlite-*
 /.awt-version
+/vendor/
 /dev_run/test.php
