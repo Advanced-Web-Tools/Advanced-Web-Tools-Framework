@@ -4,11 +4,11 @@
 
 ### A PHP Framework. A complete CMS. One application ecosystem.
 
-Advanced Web Tools (AWT) is a self-hosted, modular PHP framework with a complete, package-based CMS. Both share the same foundation, allowing independent applications to run together on a single installation.
+Advanced Web Tools (AWT) is a self-hosted PHP framework for building modular applications. The AWT CMS runs on the framework as a set of installable packages.
 
 **Build once. Deploy anywhere with AWT. Never touch the core.**
 
-[Website](https://advancedwebtools.com) · [Download](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases/latest) · [Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) · [Marketplace](https://store.advancedwebtools.com) · [Demo](https://demo.advancedwebtools.com)
+[Website](https://advancedwebtools.com) · [Download ZIP](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/releases/latest) · [Packagist](https://packagist.org/packages/advanced-web-tools/framework) · [Documentation](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki) · [Marketplace](https://store.advancedwebtools.com) · [Demo](https://demo.advancedwebtools.com)
 
 ![PHP](https://img.shields.io/badge/PHP-8.4%2B-777BB4?style=flat-square&logo=php&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Package--based-2563EB?style=flat-square)
@@ -26,26 +26,31 @@ Advanced Web Tools (AWT) is a self-hosted, modular PHP framework with a complete
 >
 > **[Launch the AWT CMS live demo →](https://demo.advancedwebtools.com)**
 
-## Two ways to get started. One shared foundation.
-
-| AWT CMS | AWT Framework |
-| --- | --- |
-| A ready-to-use content management system with visual page building, themes, user management, and installable applications. | A modular PHP application platform for building, distributing, and connecting independent applications. |
-| For website owners, content creators, and designers. | For developers building custom applications and reusable services. |
-
-The CMS is built entirely from installable packages running on the AWT Framework. There is no separate CMS core.
-
-**For users:** This means having a complete CMS, a note-taking app, project management tools, and virtually any other compatible application within a single, unified platform, where applications can work together rather than operate in isolation.
-
-**For developers:** An application can be built once, distributed as an independent package, and installed on any compatible AWT-powered instance. Applications can leverage existing services, communicate with other installed applications, and extend their functionality without modifying the framework core.
-
 ---
 
 ## Quick Start
 
 AWT requires **PHP 8.4 or newer**.
 
-SQLite is supported out of the box, so you do not need a separate database server to get started.
+Enable the `pdo_sqlite` PHP extension to get started with SQLite without a separate database server.
+
+### Install locally with Composer
+
+```bash
+composer create-project --no-dev advanced-web-tools/framework awt
+cd awt
+php -S 127.0.0.1:8080 -t public public/index.php
+```
+
+Open **http://127.0.0.1:8080** in your browser and follow the installation wizard.
+
+#### Build applications on AWT
+
+Build your application as an installable package. AWT runs it and provides shared services for routing, database access, and storage, so you can focus on what your application does.
+
+Each application owns its own behavior. When two applications need to work together, they can use public interfaces or events.
+
+[Read the AWT application philosophy](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki/Philosophy)
 
 ### Install on web hosting
 
@@ -57,23 +62,6 @@ No terminal, Git, or Composer required.
 4. Follow the installation wizard.
 
 The supplied `.htaccess` configuration handles routing and access restrictions on compatible Apache hosting environments. For Nginx or other environments that do not enforce these rules, use the dedicated public document root configuration in the installation guide.
-
-### Install locally
-
-Download and extract the latest stable release, or clone the repository:
-
-```bash
-git clone https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework.git awt
-cd awt
-```
-
-Start the PHP development server from the framework directory:
-
-```bash
-php -S 127.0.0.1:8080 -t public public/index.php
-```
-
-Open **http://127.0.0.1:8080** in your browser and follow the installation wizard.
 
 ### Choose your installation profile
 
@@ -113,8 +101,6 @@ graph TD
 ```
 
 Applications can operate independently while sharing services and communicating through defined integration interfaces. The diagram illustrates possible applications and integrations, not a list of currently available packages.
-
-The CMS itself is built entirely from installable packages. There is no separate CMS core.
 
 ---
 
@@ -199,6 +185,16 @@ Develop packages in independent projects and deploy them to compatible AWT insta
 
 Explore the [Developer Guide](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/wiki/Developer-Guide) to learn how to create your first application package.
 
+### Work on the framework
+
+Clone the repository and install the development dependencies.
+
+```bash
+git clone https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework.git awt
+cd awt
+composer install
+```
+
 ---
 
 ## Development Roadmap
@@ -229,6 +225,7 @@ The ecosystem is designed to grow through independently developed applications a
 | Issues & Suggestions | [GitHub Issues](https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/issues) |
 | Instagram | [@advanced_web_tools](https://www.instagram.com/advanced_web_tools/) |
 | Threads | [@advanced_web_tools](https://www.threads.net/@advanced_web_tools) |
+| X | [@awt_org](https://x.com/awt_org) |
 
 ---
 
