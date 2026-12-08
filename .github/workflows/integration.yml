@@ -1,0 +1,23 @@
+name: Integration tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  template-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ctype, curl, dom, fileinfo, filter, mbstring, pdo_sqlite, readline, zip
+          tools: composer:v2
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Run PHPUnit integration tests
+        run: vendor/bin/phpunit --testsuite integration
