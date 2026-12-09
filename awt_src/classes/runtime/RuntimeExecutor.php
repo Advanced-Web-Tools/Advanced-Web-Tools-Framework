@@ -9,6 +9,7 @@ use runtime\enums\ERuntimeFlags;
 use runtime\interface\api\IRuntimeAPI;
 use runtime\interface\IRuntime;
 use runtime\interface\IRuntimeExecutor;
+use service\ServiceRepository;
 use vfs\resource\event\ContextSwitchEvent;
 
 /** Runs package APIs through one lifecycle and one request-wide registry. */
@@ -23,8 +24,15 @@ final class RuntimeExecutor implements IRuntimeExecutor
     private IRuntimeAPI $api;
     private array $linkStack = [];
     private ?\Closure $dependencyRunner = null;
+    private readonly ServiceRepository $serviceRepository;
 
-    public function __construct(private readonly \runtime\interface\IRuntimeFlagHandler $flagHandler = new RuntimeFlagHandler()) {}
+    public function __construct(private readonly \runtime\interface\IRuntimeFlagHandler $flagHandler = new RuntimeFlagHandler())
+    {
+        $this->serviceRepository = new ServiceRepository();
+    }
+
+    public function getServiceRepository(): ServiceRepository { return $this->serviceRepository; }
+
     public function setDependencyRunner(callable $runner): void { $this->dependencyRunner = \Closure::fromCallable($runner); }
     public function setRuntime(IRuntime $runtime): void { $this->runtime = $runtime; }
     public function initRuntime(): void
@@ -91,6 +99,7 @@ final class RuntimeExecutor implements IRuntimeExecutor
         if ($this->eventDispatcher !== null) $runtime->setEventDispatcher($this->eventDispatcher);
         $runtime->setSharedRegistry($this->sharedObjects);
         $runtime->setPassable($this->passableInstances);
+        $runtime->setServiceRepository($this->serviceRepository);
         if (property_exists($api, 'eventDispatcher')) {
             $api->eventDispatcher = $runtime->getEventDispatcher();
         }

@@ -21,6 +21,7 @@ $loader->sharedObjects = $shared;
 $loader->CLIHandler = $cliHandler ?? null;
 $orchestrator = new RuntimeOrchestrator($loader, $runtimeLoader->getLoaded(), $service->getInstalled());
 $orchestrator->run();
+$loader->getServiceRepository()->storeIfChanged();
 $shared = $loader->sharedObjects;
 $eventDispatcher = $loader->eventDispatcher ?? $eventDispatcher;
 return $loader;

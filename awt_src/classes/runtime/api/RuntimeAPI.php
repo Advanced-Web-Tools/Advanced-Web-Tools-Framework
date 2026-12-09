@@ -10,6 +10,8 @@ use runtime\enums\ERuntimeFlags;
 use runtime\interface\api\IRuntimeAPI;
 use runtime\interface\api\IRuntimeBaseCapabilities;
 use runtime\interface\IRuntime;
+use service\interfaces\IServiceProvider;
+use service\ServiceRepository;
 
 abstract class RuntimeAPI implements IRuntimeAPI, IRuntimeBaseCapabilities
 {
@@ -21,6 +23,7 @@ abstract class RuntimeAPI implements IRuntimeAPI, IRuntimeBaseCapabilities
     protected IRuntime $runtime;
     public EventDispatcher $eventDispatcher;
     public CLIHandler $CLIHandler;
+    public ServiceRepository $serviceRepository;
 
     public function setInfo(IRuntime $runtime): void
     {
@@ -95,5 +98,23 @@ abstract class RuntimeAPI implements IRuntimeAPI, IRuntimeBaseCapabilities
             throw new \LogicException('CLI handler is unavailable.');
         }
         $this->CLIHandler->getAutomationHandler()->addJob($this->name, $className);
+    }
+
+    public function addServiceProvider(IServiceProvider $provider): void
+    {
+        if (!in_array(ERuntimeFlags::ServiceProvider, $this->runtime->getFlags(), true)) {
+            throw new \LogicException('Registering service providers requires the ServiceProvider runtime flag.');
+        }
+        $this->runtime->getServiceRepository()->addService($provider);
+    }
+
+    public function removeServiceProvider(IServiceProvider $provider): void
+    {
+        $this->runtime->getServiceRepository()->removeService($provider->getName());
+    }
+
+    public function resolveServiceClass(string $serviceClass): string
+    {
+        return $this->runtime->getServiceRepository()->resolveClass($serviceClass);
     }
 }

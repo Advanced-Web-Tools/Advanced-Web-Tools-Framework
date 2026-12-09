@@ -17,6 +17,7 @@ namespace runtime\interface\api;
 
 use cli\interfaces\CLICommand;
 use runtime\enums\ERuntimeFlags;
+use service\interfaces\IServiceProvider;
 
 interface IRuntimeBaseCapabilities
 {
@@ -80,4 +81,27 @@ interface IRuntimeBaseCapabilities
      * @return void
      */
     public function addCommand(CLICommand $command): void;
+
+    /**
+     * Register a replacement in the shared service repository.
+     * Set `ERuntimeFlags::ServiceProvider` in environmentSetup() and register in setup().
+     * @param IServiceProvider $provider
+     * @return void
+     */
+    public function addServiceProvider(IServiceProvider $provider): void;
+
+    public function removeServiceProvider(IServiceProvider $provider): void;
+
+
+    /** Return the registered implementation or the supplied service class. */
+    public function resolveServiceClass(string $serviceClass): string;
+
+
+    /**
+     * Add a automation job to the runtime.
+     * Only works if `ERuntimeFlags::AUTOMATION_PROVIDER` is set.
+     * @param string $className
+     * @return void
+     */
+    public function addAutomationJob(string $className): void;
 }

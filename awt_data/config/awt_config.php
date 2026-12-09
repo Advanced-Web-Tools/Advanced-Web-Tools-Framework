@@ -1,6 +1,6 @@
 <?php
 const AWT_VERSION = "27.2.1";
-const DEBUG = false;
+const DEBUG = true;
 const SHOW_SQL_CONNECTIONS_CALLS = false;
 
 /**

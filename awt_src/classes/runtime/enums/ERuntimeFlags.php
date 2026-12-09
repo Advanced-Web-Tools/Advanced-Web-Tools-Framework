@@ -81,4 +81,6 @@ enum ERuntimeFlags
      * The best practice is to call '$this->createLink()' inside your runtimes `main()` method.
      */
     case RuntimeLinker;
+
+    case ServiceProvider;
 }
