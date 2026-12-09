@@ -41,8 +41,10 @@ try {
     }
 
     $doc = $page->render();
-} catch (Exception $e) {
-    die("Internal error: " . $e->getMessage());
+} catch (\Throwable $e) {
+    http_response_code(500);
+    $message = (defined('DEBUG') && DEBUG) ? $e->getMessage() : 'Internal error.';
+    die("Internal error: " . $message);
 }
 
 echo $doc;

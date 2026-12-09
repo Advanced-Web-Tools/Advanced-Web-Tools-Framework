@@ -10,7 +10,7 @@ function getDomainName(): ?string
 {
     $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 
-    $host = $_SERVER['HTTP_HOST'];
+    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
     return $scheme . "://" . $host . Config::getConfig("AWT", "hostname path")->getValue();
 
 }

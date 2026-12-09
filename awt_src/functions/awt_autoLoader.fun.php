@@ -7,7 +7,5 @@ spl_autoload_register(/**
         include_once CLASSES . $class . '.php';
     } else if (file_exists(PACKAGES . $class . ".php")) {
         include_once PACKAGES . $class . '.php';
-    } else {
-        throw new Exception("Class $classname not found");
     }
 });

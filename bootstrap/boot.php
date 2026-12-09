@@ -46,8 +46,6 @@ global $shared;
 global $loader;
 global $routerManager;
 
-spl_autoload_register();
-
 $settings       = require __DIR__ . '/settings/settings.php';
 $defaultRouters = require __DIR__ . '/routes/default.php';
 $routerManager  = require __DIR__ . '/routes/manager.php';

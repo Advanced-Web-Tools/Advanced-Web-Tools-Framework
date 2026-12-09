@@ -26,7 +26,7 @@ class SessionHandler
 
         if (session_status() !== PHP_SESSION_ACTIVE) {
             $sameSite = Config::getConfig("AWT", "Session SameSite")->getValue();
-            $sameSite = ($sameSite == 'true') ? "Strict" : "None";
+            $sameSite = ($sameSite == 'true') ? "Strict" : "Lax";
 
             $secure = Config::getConfig("AWT", "Session HTTPS Only")->getValue() == 'true';
             $httpOnly = Config::getConfig("AWT", "Session HTTP Only")->getValue() == 'true';
@@ -53,7 +53,7 @@ class SessionHandler
                 $this->sessionClearing();
                 return false;
             } else {
-                $_SESSION['sessionInfo']['expires'] += Config::getConfig("AWT", "Session ID Regeneration Time")->getValue();
+                $_SESSION['sessionInfo']['expires'] = $this->time + (int) Config::getConfig("AWT", "Session ID Regeneration Time")->getValue();
             }
         }
 
@@ -78,8 +78,7 @@ class SessionHandler
 
     protected function sessionClearing(): void
     {
-        unset($_SESSION);
-        unset($_COOKIE['LAST_IP']);
+        $_SESSION = [];
         session_destroy();
 
     }
