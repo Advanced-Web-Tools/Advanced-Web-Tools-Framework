@@ -32,7 +32,7 @@ if (
     }
 
     $secret = $_POST['devSecret'] ?? null;
-    if (!is_string($secret) || !hash_equals((string) DEV_SECRET, $secret)) {
+    if ((string) DEV_SECRET === '12345678' || !is_string($secret) || !hash_equals((string) DEV_SECRET, $secret)) {
         http_response_code(403);
         die(WEB_NAME . ': Wrong dev secret.');
     }
