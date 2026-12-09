@@ -320,17 +320,17 @@ final class WebInstaller
     private function installPackages(array $input): void
     {
         if ($this->state['packages_done'] && $this->profile()->requiresAdmin()) return;
-        $urls = $this->state['profile_packages'] ?? $this->profile()->packages();
-        if (!$this->profile()->requiresAdmin()) {
-            $url = $this->text($input, 'package_url');
+        $url = $this->text($input, 'package_url');
+        $upload = $_FILES['package_zip'] ?? null;
+        if ($url !== '' || $upload !== null) {
             $urls = $url === '' ? [] : [$url];
+        } else {
+            $urls = $this->state['profile_packages'] ?? $this->profile()->packages();
         }
         foreach ($urls as $url) {
             if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(strtolower(parse_url($url, PHP_URL_SCHEME) ?? ''), ['http', 'https'], true)) throw new \InvalidArgumentException('Enter an HTTP or HTTPS package ZIP URL.');
         }
-        $upload = $_FILES['package_zip'] ?? null;
         if ($upload !== null) {
-            if ($this->profile()->requiresAdmin()) throw new \InvalidArgumentException('The CMS profile uses its official package.');
             if (!is_array($upload) || !is_int($upload['error'] ?? null) || $upload['error'] !== UPLOAD_ERR_OK) {
                 throw new \InvalidArgumentException('The ZIP could not be uploaded. Check the upload size limit and try again.');
             }

@@ -13,6 +13,7 @@ class PackageDownload
             || !in_array(strtolower(parse_url($url, PHP_URL_SCHEME) ?? ''), ['http', 'https'], true)) {
             throw new RuntimeException('Package download requires an HTTP or HTTPS URL.');
         }
+        $url = self::normalizeGitHubRepoUrl($url);
         $file = fopen($destination, 'wb');
         if ($file === false) throw new RuntimeException('Failed to create temporary package archive.');
         $curl = curl_init($url);
@@ -34,5 +35,16 @@ class PackageDownload
             curl_close($curl);
             fclose($file);
         }
+    }
+
+    private static function normalizeGitHubRepoUrl(string $url): string
+    {
+        if (preg_match('#^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$#i', $url, $m)) {
+            return "https://github.com/{$m[1]}/{$m[2]}/archive/HEAD.zip";
+        }
+        if (preg_match('#^https?://github\.com/([^/]+)/([^/]+)/tree/([^/]+(?:/[^/]+)*)/?$#i', $url, $m)) {
+            return "https://github.com/{$m[1]}/{$m[2]}/archive/refs/heads/{$m[3]}.zip";
+        }
+        return $url;
     }
 }

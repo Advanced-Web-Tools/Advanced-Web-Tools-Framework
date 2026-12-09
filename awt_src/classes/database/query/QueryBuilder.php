@@ -150,11 +150,16 @@ class QueryBuilder
 
     private function selectColumn(string $column): string
     {
-        if ($this->dialect !== 'pgsql') return $column;
-        if (preg_match('/^([A-Za-z_][A-Za-z0-9_.]*|\*)(?:\s+AS\s+([A-Za-z_][A-Za-z0-9_]*))?$/iD', $column, $match)) {
-            return $this->identifier($match[1]) . (isset($match[2]) ? ' AS ' . $this->identifier($match[2]) : '');
+        if (!preg_match('/^([A-Za-z_][A-Za-z0-9_.]*|\*)(?:\s+AS\s+([A-Za-z_][A-Za-z0-9_]*))?$/iD', $column, $match)) {
+            throw new \InvalidArgumentException("Invalid SQL select column: {$column}");
         }
-        return $column;
+        if ($match[1] !== '*') {
+            $this->assertIdentifier($match[1]);
+        }
+        if ($this->dialect !== 'pgsql') {
+            return $match[1] . (isset($match[2]) ? ' AS ' . $match[2] : '');
+        }
+        return $this->identifier($match[1]) . (isset($match[2]) ? ' AS ' . $this->identifier($match[2]) : '');
     }
 
     private function assertIdentifier(string $identifier, bool $qualified = true, bool $numeric = false): void

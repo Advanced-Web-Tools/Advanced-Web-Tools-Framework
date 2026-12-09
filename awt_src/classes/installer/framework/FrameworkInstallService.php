@@ -137,7 +137,9 @@ class FrameworkInstallService
             }
             fclose($handle);
             $handle = null;
-            if (!@link($temporary, $file)) throw new \RuntimeException('Failed to publish database configuration. It may already exist.');
+            if (!@link($temporary, $file) && (file_exists($file) || !@rename($temporary, $file))) {
+                throw new \RuntimeException('Failed to publish database configuration. It may already exist.');
+            }
         } finally {
             if (is_resource($handle)) fclose($handle);
             if (is_file($temporary)) unlink($temporary);
