@@ -947,8 +947,13 @@ function showFailure(message) {
 function openPackageDialog(source) {
  if (busy) return;
  packageSource = source;
- $('package-title').textContent = source === 'url' ? 'Add a package from URL.' : 'Add packages from ZIP.';
- $('package-description').textContent = source === 'url' ? 'Paste a download link. You can add another package when this one is ready.' : 'Choose one or more ZIP packages. We’ll install them one at a time, including their dependencies.';
+ const single = state.profile === 'cms';
+ $('package-files').multiple = !single;
+ if (single && selectedFiles.length > 1) selectedFiles = selectedFiles.slice(0, 1);
+ $('package-title').textContent = source === 'url' ? 'Add a package from URL.' : single ? 'Add a package from ZIP.' : 'Add packages from ZIP.';
+ $('package-description').textContent = source === 'url' ? 'Paste a download link. You can add another package when this one is ready.' : single ? 'Choose one ZIP bundle to install the CMS and its dependencies.' : 'Choose one or more ZIP packages. We’ll install them one at a time, including their dependencies.';
+ $('drop-zone').querySelector('strong').textContent = single ? 'Drop your ZIP file here' : 'Drop your ZIP files here';
+ $('drop-zone').querySelector('small').textContent = single ? 'or click to choose a file · Up to 512 MB' : 'or click to choose files · Up to 512 MB per ZIP';
  $('package-url-fields').hidden = source !== 'url';
  $('package-zip-fields').hidden = source !== 'zip';
  $('package-url').disabled = source !== 'url';
@@ -964,12 +969,21 @@ function renderFiles() {
 }
 function addFiles(files) {
  const incoming = Array.from(files);
+ if (state.profile === 'cms' && incoming.length > 1) {
+  $('package-dialog').close();
+  showFailure('Choose one ZIP bundle for the CMS profile.');
+  return;
+ }
  if (incoming.some(file => !file.name.toLowerCase().endsWith('.zip') || file.size > 536870912)) {
   $('package-dialog').close();
   showFailure('Choose ZIP files smaller than 512 MB each.');
   return;
  }
- for (const file of incoming) if (!selectedFiles.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) selectedFiles.push(file);
+ if (state.profile === 'cms') {
+  if (incoming.length === 1) selectedFiles = [incoming[0]];
+ } else {
+  for (const file of incoming) if (!selectedFiles.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) selectedFiles.push(file);
+ }
  renderFiles();
 }
 $('package-form').addEventListener('submit', async event => {
