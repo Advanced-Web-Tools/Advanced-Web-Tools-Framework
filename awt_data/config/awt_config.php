@@ -1,6 +1,6 @@
 <?php
-const AWT_VERSION = "27.2.1";
-const DEBUG = true;
+const AWT_VERSION = "27.2.2";
+const DEBUG = false;
 const SHOW_SQL_CONNECTIONS_CALLS = false;
 
 /**
@@ -21,7 +21,7 @@ ini_set("max_execution_time", "300");
 if (DEBUG) {
     ini_set('display_startup_errors', 1);
     ini_set('display_errors', 1);
-    error_reporting(E_ALL ^ E_DEPRECATED ^ E_WARNING ^ E_NOTICE);
+    error_reporting(E_ALL);
 } else {
     error_reporting(0);
     ini_set('display_errors', 0);
