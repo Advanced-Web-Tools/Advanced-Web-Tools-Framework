@@ -29,6 +29,21 @@ final class QueryBuilderTest extends TestCase
         (new QueryBuilder('mysql'))->table('users')->select(['id; DROP TABLE users--']);
     }
 
+    public function testAllowsAggregateAndExpressionSelectColumnsAcrossDialects(): void
+    {
+        foreach (['mysql', 'sqlite', 'pgsql'] as $dialect) {
+            $payload = (new QueryBuilder($dialect))
+                ->table('users')
+                ->select(['COUNT(*) AS total', 'COALESCE(name, \'anon\') AS display_name'])
+                ->buildSelect();
+
+            self::assertSame(
+                'SELECT COUNT(*) AS total, COALESCE(name, \'anon\') AS display_name FROM ' . ($dialect === 'pgsql' ? '"users"' : 'users'),
+                $payload->sql
+            );
+        }
+    }
+
     public function testRejectsUnsafeTableIdentifier(): void
     {
         $this->expectException(InvalidArgumentException::class);

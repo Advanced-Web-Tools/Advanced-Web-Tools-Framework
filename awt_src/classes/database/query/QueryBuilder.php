@@ -150,16 +150,35 @@ class QueryBuilder
 
     private function selectColumn(string $column): string
     {
-        if (!preg_match('/^([A-Za-z_][A-Za-z0-9_.]*|\*)(?:\s+AS\s+([A-Za-z_][A-Za-z0-9_]*))?$/iD', $column, $match)) {
+        $trimmed = trim($column);
+        if ($trimmed === '' || preg_match('/[\x00;]|--|\/\*|\*\//', $trimmed)) {
             throw new \InvalidArgumentException("Invalid SQL select column: {$column}");
         }
-        if ($match[1] !== '*') {
-            $this->assertIdentifier($match[1]);
+
+        $part = '(?:[A-Za-z_][A-Za-z0-9_]*|`[A-Za-z_][A-Za-z0-9_]*`)';
+        if (preg_match('/^(' . $part . '(?:\.(?:' . $part . '|\*))*|\*)(?:\s+AS\s+(' . $part . '))?$/iD', $trimmed, $match)) {
+            if ($match[1] !== '*') {
+                $this->assertIdentifier(str_ends_with($match[1], '.*') ? substr($match[1], 0, -2) : $match[1]);
+            }
+            if ($this->dialect !== 'pgsql') {
+                return $match[1] . (isset($match[2]) ? ' AS ' . $match[2] : '');
+            }
+            return $this->identifier($match[1]) . (isset($match[2]) ? ' AS ' . $this->identifier($match[2]) : '');
         }
-        if ($this->dialect !== 'pgsql') {
-            return $match[1] . (isset($match[2]) ? ' AS ' . $match[2] : '');
+
+        // Allow SQL expressions/aggregates (e.g. COUNT(*) AS total) when parentheses are balanced.
+        $depth = 0;
+        for ($i = 0, $len = strlen($trimmed); $i < $len; $i++) {
+            if ($trimmed[$i] === '(') {
+                $depth++;
+            } elseif ($trimmed[$i] === ')' && --$depth < 0) {
+                throw new \InvalidArgumentException("Invalid SQL select column: {$column}");
+            }
         }
-        return $this->identifier($match[1]) . (isset($match[2]) ? ' AS ' . $this->identifier($match[2]) : '');
+        if ($depth !== 0) {
+            throw new \InvalidArgumentException("Invalid SQL select column: {$column}");
+        }
+        return $trimmed;
     }
 
     private function assertIdentifier(string $identifier, bool $qualified = true, bool $numeric = false): void

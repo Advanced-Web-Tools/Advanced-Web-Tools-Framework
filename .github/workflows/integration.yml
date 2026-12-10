@@ -19,5 +19,7 @@ jobs:
           coverage: none
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
+      - name: Run PHPUnit unit tests
+        run: vendor/bin/phpunit --testsuite unit
       - name: Run PHPUnit integration tests
         run: vendor/bin/phpunit --testsuite integration

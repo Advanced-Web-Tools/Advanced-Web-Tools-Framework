@@ -137,8 +137,23 @@ class FrameworkInstallService
             }
             fclose($handle);
             $handle = null;
-            if (!@link($temporary, $file) && (file_exists($file) || !@rename($temporary, $file))) {
-                throw new \RuntimeException('Failed to publish database configuration. It may already exist.');
+            if (!@link($temporary, $file)) {
+                // Hard links may be unsupported on some filesystems; claim $file exclusively with O_CREAT|O_EXCL.
+                $fallback = @fopen($file, 'x');
+                if ($fallback === false) {
+                    throw new \RuntimeException('Failed to publish database configuration. It may already exist.');
+                }
+                try {
+                    chmod($file, 0600);
+                    if (fwrite($fallback, $contents) !== strlen($contents)) {
+                        throw new \RuntimeException('Failed to write database configuration.');
+                    }
+                } catch (\Throwable $e) {
+                    fclose($fallback);
+                    @unlink($file);
+                    throw $e;
+                }
+                fclose($fallback);
             }
         } finally {
             if (is_resource($handle)) fclose($handle);

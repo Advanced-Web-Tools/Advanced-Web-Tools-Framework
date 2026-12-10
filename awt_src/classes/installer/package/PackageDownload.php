@@ -39,11 +39,31 @@ class PackageDownload
 
     private static function normalizeGitHubRepoUrl(string $url): string
     {
-        if (preg_match('#^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$#i', $url, $m)) {
-            return "https://github.com/{$m[1]}/{$m[2]}/archive/HEAD.zip";
+        $parts = parse_url($url);
+        if ($parts === false || isset($parts['query']) || isset($parts['fragment'])) {
+            return $url;
         }
-        if (preg_match('#^https?://github\.com/([^/]+)/([^/]+)/tree/([^/]+(?:/[^/]+)*)/?$#i', $url, $m)) {
-            return "https://github.com/{$m[1]}/{$m[2]}/archive/refs/heads/{$m[3]}.zip";
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $host = strtolower($parts['host'] ?? '');
+        if (!in_array($scheme, ['http', 'https'], true) || $host !== 'github.com') {
+            return $url;
+        }
+        $segments = array_values(array_filter(explode('/', trim($parts['path'] ?? '', '/')), static fn(string $s): bool => $s !== ''));
+        if (count($segments) === 2) {
+            [$owner, $repo] = $segments;
+            if (str_ends_with(strtolower($repo), '.git')) {
+                $repo = substr($repo, 0, -4);
+            }
+            if ($owner === '' || $repo === '') {
+                return $url;
+            }
+            return 'https://github.com/' . rawurlencode(rawurldecode($owner)) . '/' . rawurlencode(rawurldecode($repo)) . '/archive/HEAD.zip';
+        }
+        if (count($segments) >= 4 && $segments[2] === 'tree') {
+            $owner = rawurlencode(rawurldecode($segments[0]));
+            $repo = rawurlencode(rawurldecode($segments[1]));
+            $branch = implode('/', array_map(static fn(string $s): string => rawurlencode(rawurldecode($s)), array_slice($segments, 3)));
+            return "https://github.com/{$owner}/{$repo}/archive/refs/heads/{$branch}.zip";
         }
         return $url;
     }

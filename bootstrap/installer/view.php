@@ -1003,8 +1003,7 @@ $('installer-form').addEventListener('submit', async event => {
  if (state.step === 3) { values.settings = {...values}; }
  if (state.step === 4) values.skip_admin = $('skip-admin')?.checked || false;
  if (state.step === 5 && state.profile === 'cms' && !state.packages_done) { await request('packages'); return; }
- const success = await request('next', values);
- if (success && state.step === 5 && state.profile === 'cms' && !state.packages_done) await request('packages');
+ await request('next', values);
 });
 $('back').addEventListener('click', () => { remember(); request('back'); });
 $('help').addEventListener('click', () => { $('help-copy').textContent = stepInfo[state.step-1][4]; $('help-dialog').showModal(); });
@@ -1017,7 +1016,6 @@ if (state.rollback_error || state.notice) {
  $('error').hidden = false;
  showFailure($('error').textContent);
 }
-if (state.step === 5 && state.profile === 'cms' && !state.packages_done && !state.rollback_error && !state.notice) request('packages');
 </script>
 </body>
 </html>
