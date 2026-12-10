@@ -92,11 +92,6 @@ interface IRuntimeBaseCapabilities
 
     public function removeServiceProvider(IServiceProvider $provider): void;
 
-
-    /** Return the registered implementation or the supplied service class. */
-    public function resolveServiceClass(string $serviceClass): string;
-
-
     /**
      * Add a automation job to the runtime.
      * Only works if `ERuntimeFlags::AUTOMATION_PROVIDER` is set.

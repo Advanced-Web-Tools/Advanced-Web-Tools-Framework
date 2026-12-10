@@ -24,7 +24,7 @@ interface IServiceProvider
      * @return string
      */
 
-    public function getName(): string;
+    public static function getName(): string;
 
 
     /**
@@ -34,7 +34,7 @@ interface IServiceProvider
      * implementations are available through explicit service resolution.
      * @return class-string
      */
-    public function getNamespace(): string;
+    public static function getNamespace(): string;
 
 
     /**
@@ -43,5 +43,5 @@ interface IServiceProvider
      * @return string
      * */
 
-    public function getReplaceNamespace(): string;
+    public static function getReplaceNamespace(): string;
 }

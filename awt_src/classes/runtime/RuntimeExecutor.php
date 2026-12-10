@@ -4,11 +4,14 @@ namespace runtime;
 use cli\CLIHandler;
 use context\Context;
 use context\events\RespondContextEvent;
+use event\EventDispatcher;
 use object\ObjectHandler;
 use runtime\enums\ERuntimeFlags;
 use runtime\interface\api\IRuntimeAPI;
 use runtime\interface\IRuntime;
 use runtime\interface\IRuntimeExecutor;
+use runtime\interface\IRuntimeFlagHandler;
+use service\interfaces\IServiceRepository;
 use service\ServiceRepository;
 use vfs\resource\event\ContextSwitchEvent;
 
@@ -19,19 +22,17 @@ final class RuntimeExecutor implements IRuntimeExecutor
     public array $passableInstances = [];
     public array $routers = [];
     public ?CLIHandler $CLIHandler = null;
-    public ?\event\EventDispatcher $eventDispatcher = null;
+    public ?EventDispatcher $eventDispatcher = null;
     private IRuntime $runtime;
     private IRuntimeAPI $api;
     private array $linkStack = [];
     private ?\Closure $dependencyRunner = null;
-    private readonly ServiceRepository $serviceRepository;
 
-    public function __construct(private readonly \runtime\interface\IRuntimeFlagHandler $flagHandler = new RuntimeFlagHandler())
+    public function __construct(private readonly IRuntimeFlagHandler $flagHandler = new RuntimeFlagHandler(), private readonly IServiceRepository $serviceRepository = new ServiceRepository())
     {
-        $this->serviceRepository = new ServiceRepository();
     }
 
-    public function getServiceRepository(): ServiceRepository { return $this->serviceRepository; }
+    public function getServiceRepository(): IServiceRepository { return $this->serviceRepository; }
 
     public function setDependencyRunner(callable $runner): void { $this->dependencyRunner = \Closure::fromCallable($runner); }
     public function setRuntime(IRuntime $runtime): void { $this->runtime = $runtime; }

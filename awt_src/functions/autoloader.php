@@ -1,35 +1,9 @@
 <?php
-$serviceReplacements = (static function (): array {
-    if (!defined('FRAMEWORK_STORAGE')) {
-        return [];
-    }
 
-    $path = FRAMEWORK_STORAGE . 'services.php';
-    if (!is_file($path) || !is_readable($path)) {
-        return [];
-    }
+use service\ServiceRepository;
 
-    try {
-        $entries = require $path;
-    } catch (\ParseError) {
-        return [];
-    }
-    if (!is_array($entries)) {
-        return [];
-    }
-
-    $replacements = [];
-    foreach ($entries as $entry) {
-        if (($entry['autoload'] ?? false) === true
-            && is_string($entry['service'] ?? null)
-            && is_string($entry['implementation'] ?? null)) {
-            $replacements[strtolower($entry['service'])] = $entry['implementation'];
-        }
-    }
-    return $replacements;
-})();
-
-spl_autoload_register(static function (string $className) use ($serviceReplacements): void {
+$serviceReplacements = [];
+spl_autoload_register(static function (string $className) use (&$serviceReplacements): void {
     $replacement = $serviceReplacements[strtolower($className)] ?? null;
     if ($replacement !== null && class_exists($replacement)) {
         if (!class_exists($className, false)) {
@@ -45,3 +19,7 @@ spl_autoload_register(static function (string $className) use ($serviceReplaceme
         include_once PACKAGES . $classFile;
     }
 });
+
+if (defined('CONFIG')) {
+    $serviceReplacements = ServiceRepository::getStoredReplacements();
+}

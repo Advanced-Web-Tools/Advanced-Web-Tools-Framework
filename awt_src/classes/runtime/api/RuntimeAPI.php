@@ -23,7 +23,6 @@ abstract class RuntimeAPI implements IRuntimeAPI, IRuntimeBaseCapabilities
     protected IRuntime $runtime;
     public EventDispatcher $eventDispatcher;
     public CLIHandler $CLIHandler;
-    public ServiceRepository $serviceRepository;
 
     public function setInfo(IRuntime $runtime): void
     {
@@ -110,11 +109,6 @@ abstract class RuntimeAPI implements IRuntimeAPI, IRuntimeBaseCapabilities
 
     public function removeServiceProvider(IServiceProvider $provider): void
     {
-        $this->runtime->getServiceRepository()->removeService($provider->getName());
-    }
-
-    public function resolveServiceClass(string $serviceClass): string
-    {
-        return $this->runtime->getServiceRepository()->resolveClass($serviceClass);
+        $this->runtime->getServiceRepository()->removeService($provider::getName());
     }
 }

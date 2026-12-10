@@ -5,7 +5,7 @@ use event\EventDispatcher;
 use package\model\InstalledPackage;
 use runtime\enums\ERuntimeStatus;
 use runtime\interface\IRuntime;
-use service\ServiceRepository;
+use service\interfaces\IServiceRepository;
 
 /** Execution state for one installed package, independent of its package API. */
 class Runtime implements IRuntime
@@ -17,7 +17,7 @@ class Runtime implements IRuntime
     public array $passables = [];
     public ?EventDispatcher $eventDispatcher = null;
     public ERuntimeStatus $status = ERuntimeStatus::NOT_STARTED;
-    private ?ServiceRepository $serviceRepository = null;
+    private ?IServiceRepository $serviceRepository = null;
 
     public function __construct(private readonly ?InstalledPackage $package = null)
     {
@@ -50,12 +50,12 @@ class Runtime implements IRuntime
     public function setSharedRegistry(array $shared): void { $this->shared = $shared; }
     public function getSharedRegistry(): array { return $this->shared; }
 
-    public function setServiceRepository(ServiceRepository $serviceRepository): void
+    public function setServiceRepository(IServiceRepository $serviceRepository): void
     {
         $this->serviceRepository = $serviceRepository;
     }
 
-    public function getServiceRepository(): ServiceRepository
+    public function getServiceRepository(): IServiceRepository
     {
         return $this->serviceRepository ?? throw new \LogicException('Runtime service repository has not been initialized.');
     }

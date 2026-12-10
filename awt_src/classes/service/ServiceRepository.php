@@ -16,175 +16,134 @@
 namespace service;
 
 use service\interfaces\IServiceProvider;
+use service\interfaces\IServiceRepository;
 
-class ServiceRepository
+class ServiceRepository implements IServiceRepository
 {
-    /** @var array<string, array{provider: IServiceProvider, name: string, service: string, implementation: string, autoload: bool}> */
+
     private array $services = [];
-    private int $count = 0;
+    private int $servicesCount = 0;
+    private const STORAGE_PATH = CONFIG . "services";
 
-    /** Load the persisted snapshot for inspection or editing. */
-    public function loadExisting(): void
-    {
-        $path = $this->storageDirectory() . DIRECTORY_SEPARATOR . 'services.php';
-        if (!is_file($path)) {
-            return;
-        }
-
-        $entries = require $path;
-        if (!is_array($entries)) {
-            throw new \UnexpectedValueException('The stored service registry must contain an array.');
-        }
-
-        $services = [];
-        foreach ($entries as $entry) {
-            if (!is_array($entry)
-                || !is_string($entry['name'] ?? null)
-                || !is_string($entry['service'] ?? null)
-                || !is_string($entry['implementation'] ?? null)) {
-                throw new \UnexpectedValueException('A stored service entry requires a name, service and implementation.');
-            }
-
-            $name = trim($entry['name']);
-            $service = ltrim($entry['service'], '\\');
-            $implementation = ltrim($entry['implementation'], '\\');
-            if ($name === '' || $service === '' || $implementation === '') {
-                throw new \UnexpectedValueException('A stored service entry requires a name, service and implementation.');
-            }
-
-            $key = strtolower($service);
-            if (isset($services[$key])) {
-                throw new \UnexpectedValueException("The stored service registry contains multiple providers for {$service}.");
-            }
-
-            $services[$key] = [
-                'provider' => new ServiceProviderBase($name, $implementation, $service),
-                'name' => $name,
-                'service' => $service,
-                'implementation' => $implementation,
-                'autoload' => ($entry['autoload'] ?? false) === true,
-            ];
-        }
-
-        $this->services = $services;
-        $this->count = count($services);
-    }
-
-    public function addService(IServiceProvider $serviceProvider): void
-    {
-        $name = trim($serviceProvider->getName());
-        $service = ltrim($serviceProvider->getReplaceNamespace(), '\\');
-        $implementation = ltrim($serviceProvider->getNamespace(), '\\');
-        if ($name === '' || $service === '' || $implementation === '') {
-            throw new \InvalidArgumentException('A service provider requires a name, service and implementation.');
-        }
-
-        $key = strtolower($service);
-        if (isset($this->services[$key])) {
-            throw new \LogicException("Service {$service} already has a provider ({$this->services[$key]['name']}).");
-        }
-        if (!class_exists($implementation)) {
-            return;
-        }
-
-        $implementationClass = new \ReflectionClass($implementation);
-        $autoload = true;
-        if (class_exists($service) && $implementationClass->isUserDefined()) {
-            $serviceClass = new \ReflectionClass($service);
-            // A subclass needs the original declaration when PHP loads it.
-            // An alias from the last boot reflects the implementation's name.
-            $autoload = !$implementationClass->isSubclassOf($serviceClass->getName())
-                && strcasecmp($implementationClass->getName(), $service) !== 0;
-        }
-        if (!$implementationClass->isInstantiable() || (!$autoload && !is_a($implementation, $service, true))) {
-            throw new \InvalidArgumentException("{$implementation} must be an instantiable implementation of {$service}.");
-        }
-
-        $this->services[$key] = [
-            'provider' => $serviceProvider,
-            'name' => $name,
-            'service' => $service,
-            'implementation' => $implementation,
-            'autoload' => $autoload,
-        ];
-    }
-
-    /** @return list<IServiceProvider> */
     public function getServices(): array
     {
-        return array_column($this->services, 'provider');
+        return $this->services;
     }
 
-    /** @param class-string $serviceClass */
-    public function resolveClass(string $serviceClass): string
+    public function getService(string $serviceName): ?IServiceProvider
     {
-        $key = strtolower(ltrim($serviceClass, '\\'));
-        $implementation = $this->services[$key]['implementation'] ?? null;
-        return $implementation !== null && class_exists($implementation) ? $implementation : $serviceClass;
+        return $this->services[$serviceName] ?? null;
     }
 
-    /** Remove the mapping for an original service class. Call store() to persist the change. */
-    public function removeService(string $name): void
+    public function removeService(string $serviceName): bool
     {
-        unset($this->services[strtolower(ltrim($name, '\\'))]);
-    }
-
-    /** Compare the current mappings with the last successful startup. */
-    public function storeIfChanged(): void
-    {
-        if ($this->count !== count($this->services)) {
-            $this->store();
+        try {
+            unset($this->services[$serviceName]);
+        } catch (\Exception $e) {
+            return false;
         }
+        return true;
     }
 
-    public function store(): void
+    public function addService(IServiceProvider $service): bool
     {
-        $directory = $this->storageDirectory();
-        $entries = array_values($this->snapshotEntries());
-        $path = $directory . DIRECTORY_SEPARATOR . 'services.php';
-        $contents = "<?php\n\nreturn " . var_export($entries, true) . ";\n";
-        if (is_file($path) && @file_get_contents($path) === $contents) {
-            return;
+        if(isset($this->services[$service->getName()]))
+            return false;
+        $this->services[$service->getName()] = $service;
+        return true;
+    }
+
+    public static function getStoragePath(): string
+    {
+        return self::STORAGE_PATH;
+    }
+
+    public function saveServices(): bool
+    {
+        $contents = serialize($this->services);
+        return file_put_contents(self::STORAGE_PATH, $contents, LOCK_EX) === strlen($contents);
+    }
+
+    public function loadServices(): ?array
+    {
+        $contents = self::readStoredServices();
+        if ($contents === null) {
+            return null;
         }
 
-        $temporary = @tempnam($directory, '.services-');
-        if ($temporary === false) {
-            throw new \RuntimeException('Could not create a temporary service registry.');
+        $providers = self::decodeStoredServices($contents, self::getStoredProviderClasses($contents));
+        if ($providers === null) {
+            return null;
+        }
+
+        $this->services = array_filter($providers, static fn ($provider) => $provider instanceof IServiceProvider);
+        $this->servicesCount = count($this->services);
+        return $this->services;
+    }
+
+    /** @return array<string, class-string> */
+    public static function getStoredReplacements(): array
+    {
+        $contents = self::readStoredServices();
+        if ($contents === null) {
+            return [];
+        }
+
+        $replacements = [];
+        foreach (self::getStoredProviderClasses($contents) as $providerClass) {
+            $original = strtolower(ltrim($providerClass::getReplaceNamespace(), '\\'));
+            $replacement = ltrim($providerClass::getNamespace(), '\\');
+            if ($original !== '' && $replacement !== '' && strcasecmp($original, $replacement) !== 0) {
+                $replacements[$original] = $replacement;
+            }
+        }
+        return $replacements;
+    }
+
+    private static function readStoredServices(): ?string
+    {
+        $handle = @fopen(self::STORAGE_PATH, 'rb');
+        if ($handle === false) {
+            return null;
         }
 
         try {
-            if (dirname($temporary) !== $directory || @file_put_contents($temporary, $contents) !== strlen($contents)) {
-                throw new \RuntimeException('Could not write the service registry.');
+            if (!flock($handle, LOCK_SH)) {
+                return null;
             }
-            if (!@rename($temporary, $path)) {
-                throw new \RuntimeException('Could not publish the service registry.');
-            }
-            if (function_exists('opcache_invalidate')) {
-                @opcache_invalidate($path, true);
-            }
+            $contents = stream_get_contents($handle);
+            return $contents === false ? null : $contents;
         } finally {
-            if (is_file($temporary)) {
-                unlink($temporary);
+            fclose($handle);
+        }
+    }
+
+    /** @return list<class-string<IServiceProvider>> */
+    private static function getStoredProviderClasses(string $contents): array
+    {
+        $classes = [];
+        // Read the stored class names without restoring provider objects during bootstrap.
+        foreach (self::decodeStoredServices($contents) ?? [] as $provider) {
+            if ($provider instanceof \__PHP_Incomplete_Class) {
+                $class = ((array) $provider)['__PHP_Incomplete_Class_Name'];
+                if (is_subclass_of($class, IServiceProvider::class)) {
+                    $classes[] = $class;
+                }
             }
         }
+        return $classes;
     }
 
-    /** @return array<string, array{name: string, service: string, implementation: string, autoload: bool}> */
-    private function snapshotEntries(): array
+    private static function decodeStoredServices(string $contents, array|false $allowedClasses = false): ?array
     {
-        $entries = $this->services;
-        foreach (array_keys($entries) as $key) {
-            unset($entries[$key]['provider']);
-        }
-        return $entries;
+        $services = @unserialize($contents, ['allowed_classes' => $allowedClasses]);
+        return is_array($services) ? $services : null;
     }
 
-    private function storageDirectory(): string
+    public function saveOnChanges(): bool
     {
-        $directory = realpath(FRAMEWORK_STORAGE);
-        if ($directory === false || !is_dir($directory)) {
-            throw new \RuntimeException('Framework storage is unavailable.');
-        }
-        return $directory;
+        if($this->servicesCount !== count($this->services))
+            return $this->saveServices();
+        return false;
     }
 }
