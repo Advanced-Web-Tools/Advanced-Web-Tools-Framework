@@ -18,6 +18,8 @@ namespace runtime\interface;
 use event\EventDispatcher;
 use package\model\InstalledPackage;
 use runtime\enums\ERuntimeStatus;
+use service\interfaces\IServiceRepository;
+use service\ServiceRepository;
 
 interface IRuntime
 {
@@ -53,4 +55,7 @@ interface IRuntime
     public function getPassable(string $name): array;
     public function setSharedRegistry(array $shared): void;
     public function getSharedRegistry(): array;
+
+    public function setServiceRepository(IServiceRepository $serviceRepository): void;
+    public function getServiceRepository(): IServiceRepository;
 }
