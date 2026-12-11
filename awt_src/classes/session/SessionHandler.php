@@ -2,29 +2,36 @@
 
 namespace session;
 
+use session\interfaces\ISession;
 use setting\Config;
 
-class SessionHandler
+class SessionHandler implements ISession
 {
     private const ROTATION_GRACE_SECONDS = 60;
     private int $time;
 
-    /**
-     * Initializes and manages session handling.
-     *
-     * - Starts the session if it’s not already active.
-     * - Configures session cookie parameters such as SameSite, Secure, and HttpOnly based on configuration.
-     * - Tracks session start time and manages session expiration and ID regeneration.
-     * - Retains retired IDs briefly for concurrent or cancelled requests.
-     * - Rejects expired sessions and retired IDs after the grace period.
-     *
-     * @return bool False when the session has expired or its retired ID is too old.
-     */
+
     public function SessionHandler(): bool
     {
-        $this->time = time();
+        return self::start();
+    }
 
-        if (session_status() !== PHP_SESSION_ACTIVE) {
+    public function sessionClearing(): void
+    {
+        self::clear();
+    }
+
+    public function sessionDumper(): void
+    {
+        var_dump($_SESSION);
+    }
+
+    public static function start(): bool
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+
+            $time = time();
+
             $sameSite = Config::getConfig("AWT", "Session SameSite")->getValue();
             $sameSite = ($sameSite == 'true') ? "Strict" : "Lax";
 
@@ -37,54 +44,86 @@ class SessionHandler
                 "HttpOnly" => $httpOnly
             ]);
 
-            session_start();
+            $res = session_start();
+
+            $_SESSION['sessionInfo']['started'] = $_SESSION['sessionInfo']['started'] ?? $time;
+            $retiredAt = $_SESSION['sessionInfo']['retired_at'] ?? null;
+
+            $interval = max(1, (int)(Config::getConfig('AWT', 'Session ID Regeneration Time')?->getValue() ?? 900));
+            $lastRotation = $_SESSION['sessionInfo']['regenerate_id'] ?? $time;
+            $_SESSION['sessionInfo']['regenerate_id'] = $lastRotation;
+
+            if ($retiredAt !== null && $time - (int)$retiredAt >= self::ROTATION_GRACE_SECONDS) {
+                self::clear();
+                return false;
+            }
+
+            if (isset($_SESSION['sessionInfo']['expires'])) {
+                if ($_SESSION['sessionInfo']['expires'] < $time) {
+                    self::clear();
+                    return false;
+                } else {
+                    $_SESSION['sessionInfo']['expires'] = $time + (int)Config::getConfig("AWT", "Session ID Regeneration Time")->getValue();
+                }
+
+
+                if (($retiredAt !== null || $time - (int)$lastRotation >= $interval) && !headers_sent()) {
+                    // Save the retirement deadline in the old session, then remove it only
+                    // from the new one. Losing Set-Cookie must not immediately log out a
+                    // concurrent request still carrying the old ID.
+                    $_SESSION['sessionInfo']['retired_at'] = $retiredAt ?? $time;
+                    if (session_regenerate_id(false)) {
+                        unset($_SESSION['sessionInfo']['retired_at']);
+                        $_SESSION['sessionInfo']['regenerate_id'] = $time;
+                    } elseif ($retiredAt === null) {
+                        unset($_SESSION['sessionInfo']['retired_at']);
+                    }
+                }
+
+
+                return $res;
+            }
         }
+        return false;
+    }
 
-        $_SESSION['sessionInfo']['started'] = $_SESSION['sessionInfo']['started'] ?? $this->time;
+    public static function get(string $key): mixed
+    {
+        return $_SESSION[$key] ?? null;
+    }
 
-        $retiredAt = $_SESSION['sessionInfo']['retired_at'] ?? null;
-        if ($retiredAt !== null && $this->time - (int) $retiredAt >= self::ROTATION_GRACE_SECONDS) {
-            $this->sessionClearing();
+    public static function set(string $key, mixed $value, bool $replace = true): bool
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
             return false;
         }
 
-        if (isset($_SESSION['sessionInfo']['expires'])) {
-            if ($_SESSION['sessionInfo']['expires'] < $this->time) {
-                $this->sessionClearing();
-                return false;
-            } else {
-                $_SESSION['sessionInfo']['expires'] = $this->time + (int) Config::getConfig("AWT", "Session ID Regeneration Time")->getValue();
-            }
+        if ($replace === true) {
+            $_SESSION[$key] = $value;
+            return true;
         }
 
-        $interval = max(1, (int) (Config::getConfig('AWT', 'Session ID Regeneration Time')?->getValue() ?? 900));
-        $lastRotation = $_SESSION['sessionInfo']['regenerate_id'] ?? $this->time;
-        $_SESSION['sessionInfo']['regenerate_id'] = $lastRotation;
-        if (($retiredAt !== null || $this->time - (int) $lastRotation >= $interval) && !headers_sent()) {
-            // Save the retirement deadline in the old session, then remove it only
-            // from the new one. Losing Set-Cookie must not immediately log out a
-            // concurrent request still carrying the old ID.
-            $_SESSION['sessionInfo']['retired_at'] = $retiredAt ?? $this->time;
-            if (session_regenerate_id(false)) {
-                unset($_SESSION['sessionInfo']['retired_at']);
-                $_SESSION['sessionInfo']['regenerate_id'] = $this->time;
-            } elseif ($retiredAt === null) {
-                unset($_SESSION['sessionInfo']['retired_at']);
-            }
+        if (!$replace && isset($_SESSION[$key])) {
+            return false;
         }
 
+
+        $_SESSION[$key] = $value;
         return true;
     }
 
-    protected function sessionClearing(): void
+    public static function end(): bool
     {
-        $_SESSION = [];
-        session_destroy();
-
+        self::clear();
+        return session_destroy();
     }
 
-    public function sessionDumper(): void
+    public static function clear(): void
     {
-        var_dump($_SESSION);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            foreach ($_SESSION as $key => $value) {
+                unset($_SESSION[$key]);
+            }
+        }
     }
 }
