@@ -16,6 +16,7 @@
 namespace service;
 
 use service\interfaces\IServiceProvider;
+use service\interfaces\IServiceBindingsProvider;
 use service\interfaces\IServiceRepository;
 
 class ServiceRepository implements IServiceRepository
@@ -102,6 +103,30 @@ class ServiceRepository implements IServiceRepository
             }
         }
         return $replacements;
+    }
+
+    /** @return array<class-string, class-string> */
+    public static function getStoredBindings(): array
+    {
+        $contents = self::readStoredServices();
+        if ($contents === null) {
+            return [];
+        }
+
+        $bindings = [];
+        foreach (self::getStoredProviderClasses($contents) as $providerClass) {
+            if (!is_subclass_of($providerClass, IServiceBindingsProvider::class)) {
+                continue;
+            }
+            foreach ($providerClass::getServiceBindings() as $contract => $implementation) {
+                $name = strtolower(ltrim($contract, '\\'));
+                if (isset($bindings[$name]) && strcasecmp($bindings[$name], $implementation) !== 0) {
+                    throw new \LogicException("Conflicting service providers for {$contract}.");
+                }
+                $bindings[$name] = $implementation;
+            }
+        }
+        return $bindings;
     }
 
     private static function readStoredServices(): ?string
