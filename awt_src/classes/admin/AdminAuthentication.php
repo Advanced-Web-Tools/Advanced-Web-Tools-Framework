@@ -103,12 +103,13 @@ final class AdminAuthentication extends SessionHandler
                 }
             }
 
-            $this->SessionHandler();
-            session_regenerate_id(true);
-            $_SESSION['admin']['id'] = $result[0]['id'];
-            $_SESSION['admin']['username'] = $result[0]['username'];
-            $_SESSION['admin']['permission'] = $result[0]['permission_level'];
-            $_SESSION['admin']['token'] = $result[0]['token'];
+            self::start();
+            self::set('admin', [
+                'id' => $result[0]['id'],
+                'username' => $result[0]['username'],
+                'permission' => $result[0]['permission_level'],
+                'token' => $result[0]['token'],
+            ]);
 
 
             $this->database->table("awt_admin")->where(["id" => $result[0]['id']])->update(["last_logged_ip" => $_SERVER['REMOTE_ADDR']]);

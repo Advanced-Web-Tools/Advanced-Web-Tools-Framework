@@ -3,16 +3,17 @@
 namespace router\security;
 
 use router\interface\ICsrfTokenStore;
+use session\interfaces\ISession;
 use session\SessionHandler;
 
 final class SessionTokenStore implements ICsrfTokenStore
 {
-    public function __construct(private readonly SessionHandler $session = new SessionHandler()) {}
+    public function __construct(private readonly ISession $session = new SessionHandler()) {}
 
     private function start(): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {
-            $this->session->SessionHandler();
+            $this->session::start();
         }
         if (session_status() !== PHP_SESSION_ACTIVE) {
             throw new \RuntimeException('CSRF protection requires an active session.');
@@ -22,13 +23,13 @@ final class SessionTokenStore implements ICsrfTokenStore
     public function get(string $name): ?string
     {
         $this->start();
-        $token = $_SESSION[$name] ?? null;
+        $token = $this->session::get($name);
         return is_string($token) ? $token : null;
     }
 
     public function put(string $name, string $token): void
     {
         $this->start();
-        $_SESSION[$name] = $token;
+        $this->session::set($name, $token);
     }
 }

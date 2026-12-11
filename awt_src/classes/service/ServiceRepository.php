@@ -22,7 +22,7 @@ class ServiceRepository implements IServiceRepository
 {
 
     private array $services = [];
-    private int $servicesCount = 0;
+    private array $storedProviderClasses = [];
     private const STORAGE_PATH = CONFIG . "services";
 
     public function getServices(): array
@@ -61,7 +61,11 @@ class ServiceRepository implements IServiceRepository
     public function saveServices(): bool
     {
         $contents = serialize($this->services);
-        return file_put_contents(self::STORAGE_PATH, $contents, LOCK_EX) === strlen($contents);
+        if (file_put_contents(self::STORAGE_PATH, $contents, LOCK_EX) !== strlen($contents)) {
+            return false;
+        }
+        $this->storedProviderClasses = array_map(get_class(...), $this->services);
+        return true;
     }
 
     public function loadServices(): ?array
@@ -77,7 +81,7 @@ class ServiceRepository implements IServiceRepository
         }
 
         $this->services = array_filter($providers, static fn ($provider) => $provider instanceof IServiceProvider);
-        $this->servicesCount = count($this->services);
+        $this->storedProviderClasses = array_map(get_class(...), $this->services);
         return $this->services;
     }
 
@@ -142,8 +146,9 @@ class ServiceRepository implements IServiceRepository
 
     public function saveOnChanges(): bool
     {
-        if($this->servicesCount !== count($this->services))
+        if ($this->storedProviderClasses !== array_map(get_class(...), $this->services)) {
             return $this->saveServices();
+        }
         return false;
     }
 }

@@ -14,13 +14,13 @@ class BreadCrumbs extends SessionHandler
 
     public function __construct()
     {
-        $this->SessionHandler();
+        SessionHandler::start();
 
         if (isset($_SESSION['last_page'])) {
-            $this->last = $_SESSION["last_page"];
+            $this->last = SessionHandler::get("last_page");
         } else {
             $this->last = $_SERVER["REQUEST_URI"];
-            $_SESSION["last_page"] = $this->last;
+            SessionHandler::set("last_page", $this->last);
         }
 
     }
@@ -34,7 +34,7 @@ class BreadCrumbs extends SessionHandler
     public function setLast(): void
     {
         $this->last = $_SERVER["REQUEST_URI"];
-        $_SESSION["last_page"] = $this->last;
+        SessionHandler::set("last_page", $this->last);
     }
 
     /**

@@ -93,7 +93,7 @@ class View extends Render
             $parser->with($this->bundle);
             $compiled = $parser->run($this->viewName);
 
-            $this->dom->loadHTML($compiled);
+            $this->dom->loadHTML($compiled, self::HTML_PARSE_OPTIONS);
 
             $ready = new RenderReadyEvent();
             $ready->renderer = $this;

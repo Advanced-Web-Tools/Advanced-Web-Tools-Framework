@@ -126,4 +126,9 @@ class SessionHandler implements ISession
             }
         }
     }
+
+    public static function exists(string $key): bool
+    {
+        return isset($_SESSION[$key]);
+    }
 }
