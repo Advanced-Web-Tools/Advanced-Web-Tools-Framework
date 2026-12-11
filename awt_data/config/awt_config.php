@@ -1,5 +1,5 @@
 <?php
-const AWT_VERSION = "27.2.2";
+const AWT_VERSION = "27.3.0";
 const DEBUG = false;
 const SHOW_SQL_CONNECTIONS_CALLS = false;
 
@@ -13,6 +13,7 @@ const SHOW_SQL_CONNECTIONS_CALLS = false;
  */
 const REMOTE_INSTALL_FOR_DEVS = false;
 const DEV_SECRET = "12345678";
+
 
 // Upload limits must be applied before PHP parses the request.
 // See public/.user.ini (CGI/FPM), public/.htaccess (mod_php), and README.md.
