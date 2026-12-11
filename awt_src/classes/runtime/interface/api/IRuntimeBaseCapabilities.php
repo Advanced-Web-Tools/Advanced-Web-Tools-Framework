@@ -56,7 +56,7 @@ interface IRuntimeBaseCapabilities
      * @param string|null $expectedType Expected type of the shared item. If null, any type is allowed.
      * @return mixed
      */
-    public function getShared(string $name, string $shared, string $expectedType = null) : mixed;
+    public function getShared(string $name, string $shared, ?string $expectedType = null) : mixed;
 
     /**
      * Get a passable object from other runtimes within same package.
