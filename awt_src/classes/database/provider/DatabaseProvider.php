@@ -3,6 +3,7 @@
 namespace database\provider;
 
 use database\exceptions\ProviderException;
+use dbms\provider\sql\PdoTransaction;
 use PDO;
 use PDOException;
 use PDOStatement;
@@ -20,14 +21,10 @@ use PDOStatement;
  */
 class DatabaseProvider implements \database\interface\ITransactionalProvider
 {
-    private ?PDO $pdo = null;
-    /** Commit callbacks are shared by providers using the same PDO connection. */
-    private static ?\WeakMap $transactionFrames = null;
-
     /**
      * @throws ProviderException
      */
-    public function __construct() {}
+    public function __construct(private ?PDO $pdo = null) {}
 
     private function connection(): PDO
     {
@@ -94,55 +91,12 @@ class DatabaseProvider implements \database\interface\ITransactionalProvider
 
     public function transaction(callable $callback): mixed
     {
-        $pdo = $this->connection();
-        self::$transactionFrames ??= new \WeakMap();
-        $frames = self::$transactionFrames[$pdo] ?? [];
-        $depth = count($frames);
-        if ($depth === 0 && $pdo->inTransaction()) {
-            throw new \LogicException('A transaction is already active outside the provider.');
-        }
-        $savepoint = 'awt_transaction_' . $depth;
-        if ($depth === 0) $pdo->beginTransaction();
-        else $pdo->exec('SAVEPOINT ' . $savepoint);
-        $frames[] = [];
-        self::$transactionFrames[$pdo] = $frames;
-        try {
-            $result = $callback();
-            if ($depth === 0) $pdo->commit();
-            else $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
-        } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) {
-                if ($depth === 0) $pdo->rollBack();
-                else {
-                    $pdo->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
-                    $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
-                }
-            }
-            $frames = self::$transactionFrames[$pdo];
-            array_pop($frames);
-            self::$transactionFrames[$pdo] = $frames;
-            throw $e;
-        }
-        $frames = self::$transactionFrames[$pdo];
-        $callbacks = array_pop($frames);
-        if ($depth > 0) $frames[$depth - 1] = [...$frames[$depth - 1], ...$callbacks];
-        self::$transactionFrames[$pdo] = $frames;
-        // Callback failures happen after commit and must never trigger rollback.
-        $failure = null;
-        if ($depth === 0) foreach ($callbacks as $afterCommit) {
-            try { $afterCommit(); } catch (\Throwable $e) { $failure ??= $e; }
-        }
-        if ($failure !== null) throw $failure;
-        return $result;
+        return PdoTransaction::run($this->connection(), $callback);
     }
 
     public function afterCommit(callable $callback): void
     {
-        $pdo = $this->connection();
-        $frames = self::$transactionFrames[$pdo] ?? [];
-        if ($frames === []) { $callback(); return; }
-        $frames[count($frames) - 1][] = $callback;
-        self::$transactionFrames[$pdo] = $frames;
+        PdoTransaction::afterCommit($this->connection(), $callback);
     }
 
     /** {@inheritdoc} */

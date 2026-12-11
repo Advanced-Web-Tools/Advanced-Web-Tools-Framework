@@ -12,30 +12,9 @@ namespace admin\model;
 
 use admin\AdminPassword;
 
-use /**
- * The Model class typically serves as the base class for all data-driven models
- * in the application, providing core functionalities for data manipulation,
- * validation, and interaction with data storage mechanisms such as databases.
- *
- * Responsibilities of this class may include:
- * - Defining and managing properties that represent data fields.
- * - Handling data retrieval and storage via external sources such as databases.
- * - Providing methods for data validation and transformation within the model.
- * - Acting as a common interface for various entity-specific models in the system.
- *
- * This class is expected to be extended by specific implementations tailored to
- * the application's needs and should follow common design patterns for managing
- * and structuring data logic.
- */
-    model\Model;
-use MongoDB\Driver\Session;
-use /**
- * The SessionHandler class provides a way to manage session operations in a standardized manner.
- * It implements custom session storage handlers for reading, writing, updating, and deleting session data.
- *
- * This class works as an interface between PHP's session management system and any custom session storage implementation.
- */
-    session\SessionHandler;
+use model\Model;
+
+use session\SessionHandler;
 
 /**
  * Class AdminModel
@@ -70,7 +49,7 @@ class AdminModel extends Model
 
         if (is_null($id) && !$manual) {
             SessionHandler::start();
-            if(SessionHandler::exists("admin") && isset(SessionHandler::get("admin")["id"])) {
+            if (SessionHandler::exists("admin") && isset(SessionHandler::get("admin")["id"])) {
                 $this->id = (int)SessionHandler::get("admin")["id"];
             }
         }
@@ -78,7 +57,7 @@ class AdminModel extends Model
         if (!$manual) {
             $this->selectByID($id, "awt_admin");
             $this->username = $this->getParam("username");
-            $this->profile_picture =  $this->getParam("profile_picture");
+            $this->profile_picture = $this->getParam("profile_picture");
             $this->permission_level = $this->getParam("permission_level");
             $this->role = $this->roles[$this->permission_level];
             $this->password = $this->getParam("password");
@@ -88,7 +67,10 @@ class AdminModel extends Model
         $this->paramBlackList("role");
     }
 
-    protected function hiddenAttributes(): array { return ['password', 'token']; }
+    protected function hiddenAttributes(): array
+    {
+        return ['password', 'token'];
+    }
 
     public function setID(int $id)
     {

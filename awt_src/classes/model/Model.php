@@ -26,6 +26,7 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
 
     public ?string $model_source = null;
     protected ?int $model_id = null;
+    private ?string $ormStringKey = null;
     public ?string $id_column = null;
     public array $dynamicData = [];
 
@@ -43,29 +44,33 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
     private array $ormLastChanges = [];
 
     public function __construct(
-        ?\database\interface\IProvider $provider = null,
+        \database\interface\IProvider|\database\interface\IRecordProvider|null $provider = null,
         ?\database\query\QueryBuilder $builder = null,
         ?\database\interface\ICache $cache = null,
+        int|string|null $id = null,
+        ?string $source = null,
+        ?string $id_field = null,
     ) {
-        parent::__construct(
-            $provider ?? new \database\provider\DatabaseProvider(),
-            $builder ?? new \database\query\QueryBuilder(),
-            $cache ?? new \database\cache\DatabaseCache(),
-        );
+        parent::__construct($provider, $builder, $cache);
+        $this->model_source = $source ?? $this->model_source;
+        $this->id_column = $id_field ?? $this->id_column;
+        if ($id !== null) {
+            $this->selectByID($id);
+        }
     }
 
     /**
      * Selects a record from the specified table by its ID and populates the object's properties
      * with the data from the selected row.
      *
-     * @param int|null $id The ID of the record to be selected. If null, the method returns without performing any operation.
+     * @param int|string|null $id The ID of the record to be selected. If null, the method returns without performing any operation.
      * @param string $table Optional. The name of the table to query from. Defaults to an inferred table name if not provided.
      * @param string $column Optional. The column name used to match the ID. Defaults to 'id' if not provided.
      *
      * @return void
      * @throws ModelCreationException
      */
-    final public function selectByID(?int $id, string $table = '', string $column = ''): void
+    final public function selectByID(int|string|null $id, string $table = '', string $column = ''): void
     {
         if ($id === null) return;
 
@@ -84,14 +89,19 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
         }
     }
 
+    public function inferTableName(): string
+    {
+        return $this->inferSourceName();
+    }
+
     /**
-     * Infers the table name based on the class name of the current object.
+     * Infers the source name based on the class name of the current object.
      * If the class name is in snake_case, it will be used directly.
      * Otherwise, the class name will be converted from CamelCase to snake_case.
      *
      * @return string The inferred table name in snake_case format.
      */
-    public function inferTableName(): string
+    public function inferSourceName(): string
     {
         $fullClass = get_class($this);
         $exp = explode("\\", $fullClass);
@@ -165,7 +175,7 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
             $table = $hasMany['table'] ?? $prototype->model_source ?? $prototype->inferTableName();
             $key = $hasMany['key'] ?? $prototype->id_column ?? 'id';
             $localKey = $hasMany['localKey'] ?? $this->id_column ?? 'id';
-            $localValue = $row[$localKey] ?? $this->model_id;
+            $localValue = $row[$localKey] ?? $this->storedKey();
             if ($localValue === null) continue;
             $rows = $this->find($hasMany['column'], $localValue, $table);
             foreach ($rows as $relatedRow) {
@@ -255,7 +265,7 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
 
     public function setModelId(int $id): void
     {
-        $this->model_id = $id;
+        $this->storeKey($id);
     }
 
 
@@ -276,7 +286,8 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
     {
 
         try {
-            if ($this->model_id === null) throw new \LogicException('Cannot update a model without a primary key.');
+            $id = $this->storedKey();
+            if ($id === null) throw new \LogicException('Cannot update a model without a primary key.');
             $table = $this->model_source ?: $this->inferTableName();
             $column = $this->id_column ?: 'id';
             $update = $this->persistenceAttributes();
@@ -289,7 +300,7 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
             foreach ($update as $attribute => $value) {
                 if ($value === 'DEFAULT') $update[$attribute] = new \database\query\BoundValue($value);
             }
-            $result = $this->table($table)->where([$column => $this->model_id])->update($update);
+            $result = $this->table($table)->where([$column => $id])->update($update);
             if ($result) {
                 $this->model_source = $table;
                 $this->id_column = $column;
@@ -306,10 +317,10 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
      * Saves the current model to the database by converting it to an array,
      * removing blacklisted parameters, and inserting it into the specified table.
      *
-     * @return bool True if the model was successfully saved, false otherwise.
+     * @return int|string|null The identifier returned by the provider.
      * @throws ModelCRUDException
      */
-    public function saveModel(): int|null
+    public function saveModel(): int|string|null
     {
         try {
             $this->model_source ??= $this->inferTableName();
@@ -317,7 +328,7 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
             $save = $this->persistenceAttributes();
             $id = $this->table($this->model_source)->insert($save)->executeInsert();
             if ($id !== null) {
-                $this->model_id = $id;
+                $this->storeKey($id);
                 $this->assignAttribute($this->id_column, $id);
                 $this->ormLastChanges = $save;
                 $this->syncOriginal();
@@ -340,15 +351,16 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
         if ($this->id_column === null)
             $this->id_column = "id";
 
-        $where = [$this->id_column => $this->model_id];
+        $id = $this->storedKey();
+        $where = [$this->id_column => $id];
 
         if($this->model_source === null)
             $this->model_source = $this->inferTableName();
 
         try {
-          if ($this->model_id === null) throw new \LogicException('Cannot delete a model without a primary key.');
+          if ($id === null) throw new \LogicException('Cannot delete a model without a primary key.');
           $deleted = $this->table($this->model_source)->where($where)->delete();
-          if ($deleted) $this->model_id = null;
+          if ($deleted) $this->storeKey(null);
           return $deleted;
         } catch (Throwable $e) {
             throw new ModelCRUDException($e);
@@ -468,8 +480,12 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
         $this->ormLoadedKeys = array_keys($row);
         $this->model_source = $table ?? $this->model_source ?? $this->inferTableName();
         $this->id_column = $key ?? $this->id_column ?? 'id';
-        $this->model_id = isset($row[$this->id_column]) ? (int) $row[$this->id_column] : null;
-        $identity = static::class . ':' . $this->model_source . ':' . $this->id_column . ':' . $this->model_id;
+        $id = $row[$this->id_column] ?? null;
+        if ($id !== null && !(is_string($id) && ($this->preservesStringKeys() || !is_numeric($id)))) {
+            $id = (int) $id;
+        }
+        $this->storeKey($id);
+        $identity = serialize([static::class, $this->model_source, $this->id_column, $id]);
         if (!isset(self::$ormLoading[$identity])) {
             self::$ormLoading[$identity] = true;
             try {
@@ -496,7 +512,7 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
             }
         }
         $this->dynamicData = [];
-        $this->model_id = null;
+        $this->storeKey(null);
         $this->ormOriginal = [];
         foreach ($this->ormRelationKeys as $key) unset($this->{$key});
         $this->ormRelationKeys = [];
@@ -561,8 +577,16 @@ abstract class Model extends DatabaseManager implements \JsonSerializable
         return $attribute === null ? $dirty !== [] : array_key_exists($attribute, $dirty);
     }
     public function getChanges(): array { return $this->ormLastChanges; }
-    public function existsInDatabase(): bool { return $this->model_id !== null; }
-    public function getKey(): ?int { return $this->model_id; }
+    private function storeKey(int|string|null $id): void
+    {
+        $this->model_id = is_int($id) ? $id : null;
+        $this->ormStringKey = is_string($id) ? $id : null;
+    }
+
+    private function storedKey(): int|string|null { return $this->model_id ?? $this->ormStringKey; }
+
+    public function existsInDatabase(): bool { return $this->storedKey() !== null; }
+    public function getKey(): int|string|null { return $this->storedKey(); }
     public function toArray(): array
     {
         return array_diff_key($this->__toArray(), array_flip(['tables', 'model_source', 'id_column', ...$this->hiddenAttributes()]));

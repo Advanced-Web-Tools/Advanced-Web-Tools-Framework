@@ -1,5 +1,13 @@
 <?php
 
+use database\DatabaseManager;
+use database\creator\ColumnCreator;
+use database\creator\TableWizard;
+use database\creator\table\TableRegistry;
+use database\interface\ICache;
+use database\interface\IRecordQuery;
+use database\provider\DatabaseProvider;
+use database\provider\RecordProvider;
 use dbms\DBMS;
 use dbms\exceptions\DBMSException;
 use dbms\exceptions\FieldException;
@@ -21,6 +29,7 @@ use fixtures\dbms\PackageFilter;
 use fixtures\dbms\PackageServices;
 use fixtures\dbms\PackageSortingOrder;
 use fixtures\dbms\TestDBMSCache;
+use fixtures\DocumentRecordProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
@@ -156,6 +165,57 @@ final class DBMSTest extends TestCase
         self::assertSame([['id' => 2], ['id' => 1]], $published->get());
     }
 
+    public function testLegacyManagerUsesAReplacedRecordProviderThroughTheFacade(): void
+    {
+        require dirname(__DIR__) . '/fixtures/RecordProvider.php';
+        self::assertTrue(class_alias(DocumentRecordProvider::class, RecordProvider::class));
+
+        $query = $this->createMock(IRecordQuery::class);
+        $query->expects(self::once())->method('source')->with('notes');
+        $query->expects(self::once())->method('get')->with(1, null)->willReturn([['id' => 'note-1']]);
+        DocumentRecordProvider::$query = $query;
+
+        self::assertSame(['id' => 'note-1'], (new DatabaseManager())->table('notes')->first());
+    }
+
+    public function testLegacyFacadeSharesTheSqliteConnectionAndTransaction(): void
+    {
+        define('DB_TYPE', 'sqlite');
+        define('DB_NAME', ':memory:');
+
+        $native = DBMS::configure()->open();
+        $field = $native->fieldDefinitions();
+        $source = $native->sourceDefinitions();
+        $native->schema()->create(new $source('notes', [
+            new $field('id', 'integer'),
+            new $field('text', 'string'),
+        ], ['id']));
+        $native->query()->from('notes')->insert(['id' => 1, 'text' => 'Original']);
+
+        $cache = $this->createMock(ICache::class);
+        $cache->method('get')->willReturn(false);
+        $cache->expects(self::never())->method('invalidateTable');
+        $legacy = new DatabaseManager(cache: $cache);
+        self::assertSame(['id' => 1, 'text' => 'Original'], $legacy->table('notes')->select()->first());
+        self::assertStringContainsString('SELECT', $legacy->getLastQuery());
+
+        try {
+            (new DatabaseProvider())->transaction(function () use ($native, $legacy): void {
+                self::assertTrue($legacy->table('notes')->where(['id' => 1])->update(['text' => 'Temporary']));
+                $native->transaction(function () use ($native): void {
+                    self::assertSame('Temporary', $native->query()->from('notes')->first()['text']);
+                    $native->query()->from('notes')->insert(['id' => 2, 'text' => 'Nested']);
+                });
+                throw new RuntimeException('roll back the outer transaction');
+            });
+            self::fail('The transaction exception should propagate.');
+        } catch (RuntimeException $error) {
+            self::assertSame('roll back the outer transaction', $error->getMessage());
+        }
+
+        self::assertSame([['id' => 1, 'text' => 'Original']], $legacy->table('notes')->select()->get());
+    }
+
     public function testSqlProviderIsSelectedThroughItsServiceContract(): void
     {
         foreach ([
@@ -208,6 +268,10 @@ final class DBMSTest extends TestCase
         ];
         self::assertSame($expected, $this->runQueries($sql, $articles));
         self::assertSame($expected, $this->runQueries($document, $articles));
+        self::assertSame(
+            ['id' => '0001'],
+            (new DatabaseManager())->table('articles')->select(['id'])->where(['id' => '0001'])->first(),
+        );
         $facade = DataBase::open();
         $query = $facade->source('articles')->select(['id'])->whereNull('status')->orderByDescending('id');
         $definition = $query->build();
@@ -385,6 +449,62 @@ final class DBMSTest extends TestCase
 
         $this->expectExceptionMessage('requires a source migration');
         $schema->modifyField('notes', new $field('body', 'integer'));
+    }
+
+    public function testTableWizardUsesSourceManagerAndPreservesTheAwtRegistry(): void
+    {
+        define('DB_TYPE', 'sqlite');
+        define('DB_NAME', ':memory:');
+        $db = DBMS::configure()->open();
+        $schema = $db->schema();
+        $headless = TableWizard::create()->headless();
+        self::assertTrue($headless
+            ->addColumn(ColumnCreator::INT('id')->autoIncrement())
+            ->addColumn(ColumnCreator::TEXT('name'))
+            ->addColumn(ColumnCreator::INT('creator'))
+            ->createTable('awt_table'));
+        self::assertTrue($headless
+            ->addColumn(ColumnCreator::INT('id')->autoIncrement())
+            ->addColumn(ColumnCreator::INT('table_id'))
+            ->addColumn(ColumnCreator::TEXT('column_name'))
+            ->addColumn(ColumnCreator::TEXT('column_type'))
+            ->createTable('awt_table_structure'));
+
+        $cache = $this->createStub(ICache::class);
+        $cache->method('get')->willReturn(false);
+        $registry = new TableRegistry(new DatabaseManager(cache: $cache));
+        $wizard = new TableWizard(42, registry: $registry);
+        self::assertTrue($wizard
+            ->addColumn(ColumnCreator::INT('id')->autoIncrement())
+            ->addColumn(ColumnCreator::VARCHAR('label', '40')->default('Draft')->index())
+            ->createTable('legacy_notes'));
+        self::assertTrue($schema->sourceExists('legacy_notes'));
+        self::assertSame(['legacy_notes'], $registry->findByOwner(42));
+        $id = $registry->getTableId('legacy_notes');
+        self::assertNotNull($id);
+        self::assertSame(1, $db->query()->from('legacy_notes')->insert([]));
+        self::assertSame(['id' => 1, 'label' => 'Draft'], $db->query()->from('legacy_notes')->first());
+
+        self::assertTrue($wizard->addColumnToTable('legacy_notes', ColumnCreator::TEXT('body')->nullable()));
+        self::assertTrue($wizard->renameColumn('legacy_notes', 'body', 'content'));
+        self::assertFalse($schema->fieldExists('legacy_notes', 'body'));
+        self::assertTrue($registry->columnExists('legacy_notes', 'content'));
+        self::assertTrue($wizard->renameTable('legacy_notes', 'notes'));
+        self::assertFalse($schema->sourceExists('legacy_notes'));
+        self::assertSame($id, $registry->getTableId('notes'));
+        self::assertSame(['notes'], $registry->findByOwner(42));
+        self::assertTrue($wizard->dropColumn('notes', 'content'));
+        self::assertTrue($wizard->dropIndex('notes', 'idx_legacy_notes_label'));
+        self::assertTrue($wizard->dropTable('notes'));
+        self::assertSame([], $registry->findByOwner(42));
+        self::assertFalse($schema->sourceExists('notes'));
+
+        $field = $db->fieldDefinitions();
+        $schema->define('new_source')->field(new $field('id', 'integer'))->create();
+        self::assertTrue($headless->addColumnToTable('new_source', ColumnCreator::VARCHAR('title', '20')->default('New')));
+        self::assertTrue($headless->renameColumn('new_source', 'title', 'heading'));
+        $db->query()->from('new_source')->insert(['id' => 7]);
+        self::assertSame(['id' => 7, 'heading' => 'New'], $db->query()->from('new_source')->first());
     }
 
     private function runQueries(IDatabaseConnection $db, \dbms\interfaces\ISourceDefinition $articles): array
