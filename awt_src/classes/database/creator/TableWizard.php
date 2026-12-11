@@ -2,67 +2,42 @@
 
 namespace database\creator;
 
-use database\cache\DatabaseCache;
+use database\creator\column\ColumnDefinition;
 use database\creator\column\ColumnSQLBuilder;
+use database\creator\column\LegacyColumnMapping;
 use database\creator\interface\ITableRegistry;
 use database\creator\interface\ITableRenamingRegistry;
 use database\creator\interface\ITableSchemaProvider;
 use database\creator\table\TableRegistry;
 use database\creator\table\TableSchemaProvider;
-use database\DatabaseManager;
 use database\DatabaseDialect;
+use database\DatabaseManager;
 use database\provider\DatabaseProvider;
-use database\query\QueryBuilder;
+use dbms\DBMS;
+use dbms\interfaces\IDatabaseConnection;
+use dbms\interfaces\ISourceManager;
+use dbms\provider\sql\ISqlSchemaStatements;
+use LogicException;
+use ReflectionClass;
 
-/**
- * TableWizard
- *
- * Facade for schema management. Exposes a high-level API for creating,
- * modifying, and dropping tables and columns while keeping all collaborators
- * separated by responsibility:
- *
- *   ITableSchemaProvider  Executes DDL statements against the database.
- *   ITableRegistry        Reads and writes the framework schema registry.
- *   ColumnSQLBuilder      Generates SQL fragments from ColumnDefinition objects.
- *
- * TableWizard no longer extends DatabaseManager. It receives a DatabaseManager
- * instance as a dependency and uses it only through the registry, never
- * accessing PDO directly.
- *
- * Full operation list:
- *   createTable()         Create a new table with all queued columns.
- *   dropTable()           Drop a table and remove it from the registry.
- *   addColumn()           Queue a column for the next createTable() call.
- *   addColumnToTable()    Add a single column to an existing table.
- *   dropColumn()          Remove a column from an existing table.
- *   modifyColumn()        Change the definition of an existing column.
- *   renameColumn()        Rename a column (MySQL 8+ / MariaDB 10.5+).
- *   renameTable()         Rename a table and update the registry.
- *   addIndex()            Add a named index to a column.
- *   dropIndex()           Drop a named index.
- *   tableExists()         Check whether a table is registered.
- *   columnExists()        Check whether a column is registered.
- */
+/** @deprecated Use \dbms\interfaces\ISourceManager for new schema operations. */
 class TableWizard
 {
-    /** Columns queued for the next createTable() call. */
+    /** @var list<ColumnCreator> */
     private array $columns = [];
     private bool $headless = false;
-    private ColumnSQLBuilder $sqlBuilder;
-    private readonly string $dialect;
+    private ?IDatabaseConnection $connection = null;
+    private readonly ?ITableSchemaProvider $schema;
 
-    /**
-     * @param int                  $creatorId  The package/plugin ID recorded against new tables.
-     * @param ITableSchemaProvider $schema     Executes DDL against the database.
-     * @param ITableRegistry       $registry   Reads and writes the framework schema registry.
-     */
     public function __construct(
-        private readonly int                  $creatorId = 0,
-        private readonly ITableSchemaProvider $schema = new TableSchemaProvider(new DatabaseProvider()),
-        private readonly ITableRegistry       $registry = new TableRegistry(new DatabaseManager()),
+        private readonly int $creatorId = 0,
+        ?ITableSchemaProvider $schema = null,
+        private readonly ITableRegistry $registry = new TableRegistry(new DatabaseManager()),
     ) {
-        $this->dialect = DatabaseDialect::current();
-        $this->sqlBuilder = new ColumnSQLBuilder($this->dialect);
+        if ($schema === null && (new ReflectionClass(TableSchemaProvider::class))->getName() !== TableSchemaProvider::class) {
+            $schema = new TableSchemaProvider(new DatabaseProvider());
+        }
+        $this->schema = $schema;
     }
 
     public function headless(): self
@@ -71,389 +46,379 @@ class TableWizard
         return $this;
     }
 
+    public static function create(int $creatorId = 0): self { return new self($creatorId); }
 
-    /**
-     * Convenience static constructor that wires the default concrete
-     * collaborators automatically.
-     *
-     * @param int $creatorId The package/plugin ID for the new tables.
-     */
-    public static function create(int $creatorId = 0): self
-    {
-        $provider = new DatabaseProvider();
-        $db       = new DatabaseManager($provider, new QueryBuilder(), new DatabaseCache());
-
-        return new self(
-            creatorId: $creatorId,
-            schema:    new TableSchemaProvider($provider),
-            registry:  new TableRegistry($db),
-        );
-    }
-
-    // =========================================================================
-    // Column queue
-    // =========================================================================
-
-    /**
-     * Queue a column to be included in the next createTable() call.
-     * Has no effect on existing tables; use addColumnToTable() for that.
-     *
-     * @param ColumnCreator $column The column definition to queue.
-     */
     public function addColumn(ColumnCreator $column): self
     {
         $this->columns[] = $column;
         return $this;
     }
 
-    // =========================================================================
-    // Table operations
-    // =========================================================================
-
-    /**
-     * Create a new database table from the columns queued via addColumn().
-     *
-     * MySQL tables use ENGINE=InnoDB and utf8mb4_general_ci collation;
-     * SQLite tables omit these engine-specific options.
-     * Foreign key constraints are appended as trailing clauses inside the
-     * CREATE TABLE statement, separate from the column definitions.
-     * Regular (non-unique) INDEX columns are created as standalone statements
-     * after the table itself has been created.
-     *
-     * On success, the table and all its columns are recorded in the registry.
-     * The column queue is cleared after each call regardless of outcome.
-     *
-     * @param string $tableName The name of the table to create.
-     *
-     * @return bool False if the table is already registered; true on success.
-     */
     public function createTable(string $tableName): bool
     {
-        if (!$this->headless && $this->registry->tableExists($tableName)) {
-            return false;
-        }
-
-        $columnClauses     = [];
-        $foreignKeyClauses = [];
-
-        foreach ($this->columns as $column) {
-            $def                = $column->build();
-            $columnClauses[]    = $this->sqlBuilder->buildColumnSQL($def);
-
-            $fk = $this->sqlBuilder->buildForeignKeySQL($def);
-            if ($fk !== null) {
-                $foreignKeyClauses[] = $fk;
-            }
-        }
-
-        $allClauses = implode(",\n    ", array_merge($columnClauses, $foreignKeyClauses));
-        $options = $this->dialect === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci' : '';
-        $quote = $this->dialect === 'pgsql' ? '"' : '`';
-        $sql = "CREATE TABLE {$quote}{$tableName}{$quote} (\n    {$allClauses}\n){$options};";
-
-        $result = $this->schema->executeDDL($sql);
-
-        if ($result) {
-
-            $tableId = null;
-
-            if(!$this->headless) {
-                $tableId = $this->registry->registerTable($tableName, $this->creatorId);
-            }
-
-
-            foreach ($this->columns as $column) {
-                $def = $column->build();
-
-                if(!$this->headless) {
-                    $this->registry->registerColumn($tableId, $def->name, $def->type);
-                }
-
-
-                // Standalone index statements are run after the table exists.
-                $indexSQL = $this->sqlBuilder->buildIndexSQL($tableName, $def);
-                if ($indexSQL !== null) {
-                    $this->schema->executeDDL($indexSQL);
-                }
-            }
-        }
-
+        $columns = $this->columns;
         $this->columns = [];
-        return $result;
-    }
-
-    /**
-     * Drop a table from the database and remove all of its entries from the
-     * framework schema registry.
-     *
-     * @param string $tableName The table to drop.
-     *
-     * @return bool False if the table is not registered; true on success.
-     */
-    public function dropTable(string $tableName): bool
-    {
-        if (!$this->registry->tableExists($tableName)) {
+        $manager = $this->manager();
+        if ((!$this->headless && $this->tableRegistered($tableName)) || $manager?->sourceExists($tableName)) {
             return false;
         }
-
-        $result = $this->schema->executeDDL("DROP TABLE `{$tableName}`");
-
-        if ($result) {
-            $this->registry->unregisterTable($tableName);
+        if (!$this->headless && !$this->registryAvailable()) {
+            throw new LogicException('Create the AWT schema registry first, or create this table in headless mode.');
         }
 
-        return $result;
-    }
-
-    /**
-     * Rename an existing table and update its entry in the registry.
-     *
-     * @param string $from Current table name.
-     * @param string $to   New table name.
-     *
-     * @return bool False if the source table is not registered; true on success.
-     */
-    public function renameTable(string $from, string $to): bool
-    {
-        if (!$this->registry->tableExists($from)) {
-            return false;
+        $definitions = array_map(static fn(ColumnCreator $column): ColumnDefinition => $column->build(), $columns);
+        if ($manager === null || $this->sqlStatements($manager) !== null) {
+            if (!$this->execute($this->createStatements($tableName, $definitions, $manager !== null), $manager)) {
+                return false;
+            }
+        } else {
+            $mapping = new LegacyColumnMapping($this->connection());
+            $blueprint = $manager->define($tableName)->ownedBy($this->headless ? null : $this->creatorId);
+            $primaryKey = [];
+            foreach ($definitions as $definition) {
+                $blueprint->field($mapping->field($definition));
+                if ($definition->index === 'PRIMARY' || $definition->autoIncrement) {
+                    $primaryKey[] = $definition->name;
+                }
+                $index = $mapping->index($tableName, $definition);
+                if ($index !== null) {
+                    $blueprint->index(...$index);
+                }
+                $reference = $mapping->reference($tableName, $definition);
+                if ($reference !== null) {
+                    $blueprint->foreignKey(...$reference);
+                }
+            }
+            $blueprint->primaryKey(...$primaryKey)->create();
         }
 
-        $sql = $this->dialect === 'sqlite'
-            ? "ALTER TABLE `{$from}` RENAME TO `{$to}`"
-            : "RENAME TABLE `{$from}` TO `{$to}`";
-        $result = $this->schema->executeDDL($sql);
-
-        if ($result && $this->registry instanceof ITableRenamingRegistry) {
-            $this->registry->renameTable($from, $to);
-        } elseif ($result) {
-            // Re-register the table under the new name, preserving the creator ID.
-            $tableId = $this->registry->getTableId($from);
-            $this->registry->unregisterTable($from);
-            // registerTable creates a new entry; we pass the original creator ID.
-            $this->registry->registerTable($to, $this->creatorId);
+        if (!$this->headless) {
+            $tableId = $this->registry->registerTable($tableName, $this->creatorId);
+            foreach ($definitions as $definition) {
+                $this->registry->registerColumn($tableId, $definition->name, $definition->type);
+            }
         }
-
-        return $result;
-    }
-
-    // =========================================================================
-    // Column operations
-    // =========================================================================
-
-    /**
-     * Add a new column to an existing table.
-     *
-     * When the column carries a foreign key, the ADD COLUMN and ADD FOREIGN KEY
-     * statements are issued as two separate ALTER TABLE calls. Concatenating a
-     * FOREIGN KEY clause directly onto ADD COLUMN is invalid SQL.
-     *
-     * When the column carries a regular INDEX, a standalone CREATE INDEX
-     * statement is issued after the column is added.
-     *
-     * @param string        $tableName The table to alter.
-     * @param ColumnCreator $column    The column to add.
-     *
-     * @return bool False if the column is already registered; true on success.
-     */
-    public function addColumnToTable(string $tableName, ColumnCreator $column): bool
-    {
-        if ($this->registry->columnExists($tableName, $column->getName())) {
-            return false;
-        }
-
-        $def    = $column->build();
-        $columnSQL = $this->sqlBuilder->buildColumnSQL($def);
-        if ($this->dialect === 'sqlite' && $def->foreignKeyTable !== null && $def->foreignKeyColumn !== null) {
-            // SQLite requires REFERENCES inline when adding a column.
-            $columnSQL .= " REFERENCES `{$def->foreignKeyTable}`(`{$def->foreignKeyColumn}`)";
-            if ($def->onDelete !== null) $columnSQL .= " ON DELETE {$def->onDelete}";
-            if ($def->onUpdate !== null) $columnSQL .= " ON UPDATE {$def->onUpdate}";
-        }
-        $result = $this->schema->executeDDL(
-            "ALTER TABLE `{$tableName}` ADD COLUMN " . $columnSQL
-        );
-
-        if (!$result) {
-            return false;
-        }
-
-        // Foreign key must be a separate ALTER TABLE statement.
-        $fkSQL = $this->sqlBuilder->buildForeignKeySQL($def);
-        if ($fkSQL !== null && $this->dialect !== 'sqlite') {
-            $this->schema->executeDDL("ALTER TABLE `{$tableName}` ADD {$fkSQL}");
-        }
-
-        // Standalone index statement when the column is marked INDEX.
-        $indexSQL = $this->sqlBuilder->buildIndexSQL($tableName, $def);
-        if ($indexSQL !== null) {
-            $this->schema->executeDDL($indexSQL);
-        }
-
-        $tableId = $this->registry->getTableId($tableName);
-        if ($tableId !== null) {
-            $this->registry->registerColumn($tableId, $def->name, $def->type);
-        }
-
         return true;
     }
 
-    /**
-     * Remove a column from an existing table.
-     *
-     * @param string $tableName  The table to alter.
-     * @param string $columnName The column to drop.
-     *
-     * @return bool False if the column is not registered; true on success.
-     */
+    public function dropTable(string $tableName): bool
+    {
+        if (!$this->tableExists($tableName)) {
+            return false;
+        }
+        $registered = !$this->headless && $this->tableRegistered($tableName);
+        $manager = $this->manager();
+        if ($manager !== null) {
+            $manager->drop($tableName);
+        } elseif (!$this->execute(["DROP TABLE " . $this->identifier($tableName)])) {
+            return false;
+        }
+
+        if ($registered) {
+            $this->registry->unregisterTable($tableName);
+        }
+        return true;
+    }
+
+    public function renameTable(string $from, string $to): bool
+    {
+        if (!$this->tableExists($from)) {
+            return false;
+        }
+        $registered = !$this->headless && $this->tableRegistered($from);
+        $manager = $this->manager();
+        if ($manager !== null) {
+            $manager->renameSource($from, $to);
+        } else {
+            $oldName = $this->identifier($from);
+            $newName = $this->identifier($to);
+            $sql = DatabaseDialect::current() === 'mysql'
+                ? "RENAME TABLE {$oldName} TO {$newName}"
+                : "ALTER TABLE {$oldName} RENAME TO {$newName}";
+            if (!$this->execute([$sql])) {
+                return false;
+            }
+        }
+
+        if ($registered && $this->registry instanceof ITableRenamingRegistry) {
+            $this->registry->renameTable($from, $to);
+        } elseif ($registered) {
+            $this->registry->unregisterTable($from);
+            $this->registry->registerTable($to, $this->creatorId);
+        }
+        return true;
+    }
+
+    public function addColumnToTable(string $tableName, ColumnCreator $column): bool
+    {
+        if ($this->columnExists($tableName, $column->getName())) {
+            return false;
+        }
+        $definition = $column->build();
+        $manager = $this->manager();
+        if ($manager === null || ($this->sqlStatements($manager) !== null && $manager->definition($tableName) === null)) {
+            if (!$this->execute($this->addColumnStatements($tableName, $definition, $manager !== null), $manager)) {
+                return false;
+            }
+        } else {
+            if ($definition->index === 'PRIMARY') {
+                throw new LogicException('Declare a primary key when creating a source.');
+            }
+            $mapping = new LegacyColumnMapping($this->connection());
+            $manager->addField(
+                $tableName, $mapping->field($definition), $mapping->index($tableName, $definition),
+                $mapping->reference($tableName, $definition),
+            );
+        }
+
+        if (!$this->headless && $this->registryAvailable()) {
+            $tableId = $this->registry->getTableId($tableName);
+            if ($tableId !== null) {
+                $this->registry->registerColumn($tableId, $definition->name, $definition->type);
+            }
+        }
+        return true;
+    }
+
     public function dropColumn(string $tableName, string $columnName): bool
     {
-        if (!$this->registry->columnExists($tableName, $columnName)) {
+        if (!$this->columnExists($tableName, $columnName)) {
+            return false;
+        }
+        $manager = $this->manager();
+        if ($manager !== null) {
+            $manager->dropField($tableName, $columnName);
+        } elseif (!$this->execute(['ALTER TABLE ' . $this->identifier($tableName) . ' DROP COLUMN ' . $this->identifier($columnName)])) {
             return false;
         }
 
-        $result = $this->schema->executeDDL(
-            "ALTER TABLE `{$tableName}` DROP COLUMN `{$columnName}`"
-        );
-
-        if ($result) {
+        if (!$this->headless && $this->registryAvailable()) {
             $this->registry->unregisterColumn($tableName, $columnName);
         }
-
-        return $result;
+        return true;
     }
 
-    /**
-     * Change the definition of an existing column (type, length, nullability,
-     * default, etc.) using MODIFY COLUMN.
-     *
-     * The column must already exist. To rename a column, use renameColumn().
-     *
-     * @param string        $tableName The table to alter.
-     * @param ColumnCreator $column    The new column definition. The name must
-     *                                 match the existing column.
-     *
-     * @return bool False if the column is not registered; true on success.
-     */
     public function modifyColumn(string $tableName, ColumnCreator $column): bool
     {
-        if ($this->dialect === 'sqlite') {
-            throw new \LogicException('SQLite column definition changes require rebuilding the table.');
+        $manager = $this->manager();
+        $native = $manager === null || ($this->sqlStatements($manager) !== null && $manager->definition($tableName) === null);
+        $driver = DatabaseDialect::current();
+        if ($native && $driver === 'sqlite') {
+            throw new LogicException('SQLite column definition changes require rebuilding the table.');
         }
-        if (!$this->registry->columnExists($tableName, $column->getName())) {
+        if (!$this->columnExists($tableName, $column->getName())) {
             return false;
         }
 
-        $def    = $column->build();
-        $result = $this->schema->executeDDL(
-            "ALTER TABLE `{$tableName}` MODIFY COLUMN " . $this->sqlBuilder->buildColumnSQL($def)
-        );
-
-        if ($result) {
-            $this->registry->updateColumnType($tableName, $def->name, $def->type);
+        $definition = $column->build();
+        if ($native && ($driver !== 'pgsql' || $manager === null)) {
+            $sql = 'ALTER TABLE ' . $this->identifier($tableName) . ' MODIFY COLUMN '
+                . (new ColumnSQLBuilder())->buildColumnSQL($definition);
+            if (!$this->execute([$sql], $manager)) {
+                return false;
+            }
+        } else {
+            if ($definition->index !== '' || $definition->foreignKeyTable !== null) {
+                throw new LogicException('Change field definitions and their constraints separately.');
+            }
+            $manager->modifyField($tableName, (new LegacyColumnMapping($this->connection()))->field($definition));
         }
 
-        return $result;
+        if (!$this->headless && $this->registryAvailable()) {
+            $this->registry->updateColumnType($tableName, $definition->name, $definition->type);
+        }
+        return true;
     }
 
-    /**
-     * Rename a column using ALTER TABLE RENAME COLUMN.
-     *
-     * Requires MySQL 8.0+ or MariaDB 10.5.2+. On older engines, use
-     * modifyColumn() with the new name and full type definition instead.
-     *
-     * @param string $tableName The table to alter.
-     * @param string $from      The current column name.
-     * @param string $to        The new column name.
-     *
-     * @return bool False if the source column is not registered; true on success.
-     */
     public function renameColumn(string $tableName, string $from, string $to): bool
     {
-        if (!$this->registry->columnExists($tableName, $from)) {
+        if (!$this->columnExists($tableName, $from)) {
+            return false;
+        }
+        $manager = $this->manager();
+        if ($manager !== null) {
+            $manager->renameField($tableName, $from, $to);
+        } elseif (!$this->execute([
+            'ALTER TABLE ' . $this->identifier($tableName)
+            . ' RENAME COLUMN ' . $this->identifier($from) . ' TO ' . $this->identifier($to),
+        ])) {
             return false;
         }
 
-        $result = $this->schema->executeDDL(
-            "ALTER TABLE `{$tableName}` RENAME COLUMN `{$from}` TO `{$to}`"
-        );
-
-        if ($result) {
+        if (!$this->headless && $this->registryAvailable()) {
             $this->registry->renameColumn($tableName, $from, $to);
         }
-
-        return $result;
+        return true;
     }
 
-    // =========================================================================
-    // Index operations
-    // =========================================================================
-
-    /**
-     * Add a named index to a column on an existing table.
-     *
-     * @param string $tableName  The table to add the index to.
-     * @param string $columnName The column to index.
-     * @param string $indexType  INDEX or UNIQUE. Defaults to INDEX.
-     * @param string $indexName  Optional custom index name. When empty, a name
-     *                           is generated as idx_{table}_{column}.
-     *
-     * @return bool True on success.
-     */
-    public function addIndex(
-        string $tableName,
-        string $columnName,
-        string $indexType = 'INDEX',
-        string $indexName = '',
-    ): bool {
-        $indexType = strtoupper($indexType);
-        $name      = $indexName !== '' ? $indexName : "idx_{$tableName}_{$columnName}";
-
-        $sql = match ($indexType) {
-            'UNIQUE' => "CREATE UNIQUE INDEX `{$name}` ON `{$tableName}` (`{$columnName}`)",
-            default  => "CREATE INDEX `{$name}` ON `{$tableName}` (`{$columnName}`)",
-        };
-
-        return $this->schema->executeDDL($sql);
+    public function addIndex(string $tableName, string $columnName, string $indexType = 'INDEX', string $indexName = ''): bool
+    {
+        $name = $indexName !== '' ? $indexName : "idx_{$tableName}_{$columnName}";
+        $unique = strtoupper($indexType) === 'UNIQUE';
+        $manager = $this->manager();
+        if ($manager !== null) {
+            $manager->addIndex($tableName, $name, [$columnName], $unique);
+            return true;
+        }
+        return $this->execute([
+            ($unique ? 'CREATE UNIQUE INDEX ' : 'CREATE INDEX ') . $this->identifier($name)
+            . ' ON ' . $this->identifier($tableName) . ' (' . $this->identifier($columnName) . ')',
+        ]);
     }
 
-    /**
-     * Drop a named index from a table.
-     *
-     * @param string $tableName The table that owns the index.
-     * @param string $indexName The index name to drop.
-     *
-     * @return bool True on success.
-     */
     public function dropIndex(string $tableName, string $indexName): bool
     {
-        return $this->schema->executeDDL(
-            "DROP INDEX `{$indexName}`" . ($this->dialect === 'sqlite' ? '' : " ON `{$tableName}`")
-        );
+        $manager = $this->manager();
+        if ($manager !== null) {
+            $manager->dropIndex($tableName, $indexName);
+            return true;
+        }
+        return $this->execute([
+            'DROP INDEX ' . $this->identifier($indexName)
+            . (DatabaseDialect::current() === 'mysql' ? ' ON ' . $this->identifier($tableName) : ''),
+        ]);
     }
 
-    // =========================================================================
-    // Registry inspection
-    // =========================================================================
-
-    /**
-     * Check whether a table is registered in the framework schema.
-     *
-     * @param string $name The table name to check.
-     */
     public function tableExists(string $name): bool
     {
-        return $this->registry->tableExists($name);
+        $manager = $this->manager();
+        if ($manager !== null && ($this->headless || $manager->definition($name) !== null)) {
+            return $manager->sourceExists($name);
+        }
+        return $this->tableRegistered($name);
     }
 
-    /**
-     * Check whether a column is registered for a specific table.
-     *
-     * @param string $table  The table to inspect.
-     * @param string $column The column name to check.
-     */
     public function columnExists(string $table, string $column): bool
     {
-        return $this->registry->columnExists($table, $column);
+        $manager = $this->manager();
+        if ($manager !== null && ($this->headless || $manager->definition($table) !== null)) {
+            return $manager->fieldExists($table, $column);
+        }
+        return $this->registryAvailable() && $this->registry->columnExists($table, $column);
+    }
+
+    private function tableRegistered(string $name): bool
+    {
+        return $this->registryAvailable() && $this->registry->tableExists($name);
+    }
+
+    private function registryAvailable(): bool
+    {
+        $manager = $this->manager();
+        return !$this->registry instanceof TableRegistry || $manager === null
+            || ($manager->sourceExists('awt_table') && $manager->sourceExists('awt_table_structure'));
+    }
+
+    private function connection(): IDatabaseConnection
+    {
+        return $this->connection ??= DBMS::configure()->open();
+    }
+
+    private function manager(): ?ISourceManager
+    {
+        if ($this->schema !== null) {
+            return null;
+        }
+        $manager = $this->connection()->schema();
+        if (!$manager instanceof ISourceManager) {
+            throw new LogicException('TableWizard requires a connection with a source manager.');
+        }
+        return $manager;
+    }
+
+    private function sqlStatements(ISourceManager $manager): ?ISqlSchemaStatements
+    {
+        return $manager instanceof ISqlSchemaStatements && $manager->supportsSqlSchemaStatements() ? $manager : null;
+    }
+
+    /** @param non-empty-list<string> $statements */
+    private function execute(array $statements, ?ISourceManager $manager = null): bool
+    {
+        if ($manager !== null) {
+            $sql = $this->sqlStatements($manager) ?? throw new LogicException('This provider cannot execute native SQL declarations.');
+            $sql->executeSqlSchemaStatements($statements);
+            return true;
+        }
+        $schema = $this->schema ?? throw new LogicException('A native schema provider is required.');
+        foreach ($statements as $statement) {
+            if (!$schema->executeDDL($statement)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function identifier(string $name): string
+    {
+        $quote = DatabaseDialect::current() === 'pgsql' ? '"' : '`';
+        return $quote . str_replace($quote, $quote . $quote, $name) . $quote;
+    }
+
+    /** @param list<ColumnDefinition> $definitions @return non-empty-list<string> */
+    private function createStatements(string $table, array $definitions, bool $bundle): array
+    {
+        $builder = new ColumnSQLBuilder();
+        $columns = [];
+        $foreignKeys = [];
+        $indexes = [];
+        $inlineIndexes = $bundle && DatabaseDialect::current() === 'mysql';
+        foreach ($definitions as $definition) {
+            $columns[] = $builder->buildColumnSQL($definition);
+            $reference = $builder->buildForeignKeySQL($definition);
+            if ($reference !== null) {
+                $foreignKeys[] = $reference;
+            }
+            $index = $builder->buildIndexSQL($table, $definition);
+            if ($index !== null) {
+                if ($inlineIndexes) {
+                    $foreignKeys[] = $this->inlineIndex($table, $definition->name);
+                } else {
+                    $indexes[] = $index;
+                }
+            }
+        }
+
+        $options = DatabaseDialect::current() === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci' : '';
+        $clauses = implode(",\n    ", [...$columns, ...$foreignKeys]);
+        $sql = 'CREATE TABLE ' . $this->identifier($table) . " (\n    {$clauses}\n){$options};";
+        return [$sql, ...$indexes];
+    }
+
+    /** @return non-empty-list<string> */
+    private function addColumnStatements(string $table, ColumnDefinition $definition, bool $bundle): array
+    {
+        $builder = new ColumnSQLBuilder();
+        $driver = DatabaseDialect::current();
+        $alter = 'ALTER TABLE ' . $this->identifier($table);
+        $column = $builder->buildColumnSQL($definition);
+        $reference = $builder->buildForeignKeySQL($definition);
+        if ($driver === 'sqlite' && $reference !== null) {
+            $column .= ' ' . substr($reference, strpos($reference, 'REFERENCES'));
+            $reference = null;
+        }
+        $index = $builder->buildIndexSQL($table, $definition);
+        if ($driver === 'mysql' && $bundle) {
+            $clauses = ['ADD COLUMN ' . $column];
+            if ($reference !== null) {
+                $clauses[] = 'ADD ' . $reference;
+            }
+            if ($index !== null) {
+                $clauses[] = 'ADD ' . $this->inlineIndex($table, $definition->name);
+            }
+            return [$alter . ' ' . implode(', ', $clauses)];
+        }
+        $statements = [$alter . ' ADD COLUMN ' . $column];
+        if ($reference !== null) {
+            $statements[] = $alter . ' ADD ' . $reference;
+        }
+        if ($index !== null) {
+            $statements[] = $index;
+        }
+        return $statements;
+    }
+
+    private function inlineIndex(string $table, string $field): string
+    {
+        return 'INDEX ' . $this->identifier("idx_{$table}_{$field}") . ' (' . $this->identifier($field) . ')';
     }
 }

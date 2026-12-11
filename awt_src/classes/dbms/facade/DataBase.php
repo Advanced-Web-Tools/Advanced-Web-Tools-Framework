@@ -2,6 +2,14 @@
 
 namespace dbms\facade;
 
+use database\interface\ICache;
+use database\interface\IProvider;
+use database\interface\IRecordProvider;
+use database\interface\IRecordQuery;
+use database\provider\DatabaseProvider;
+use database\provider\RecordProvider;
+use database\provider\SqlRecordQuery;
+use database\query\QueryBuilder;
 use dbms\DBMS;
 use dbms\interfaces\IDatabaseConnection;
 use dbms\interfaces\IDBMS;
@@ -35,5 +43,19 @@ class DataBase
     public function transaction(callable $callback): mixed
     {
         return $this->connection()->transaction(fn() => $callback($this));
+    }
+
+    /** @internal Entry point for DatabaseManager and its existing provider contracts. */
+    public static function legacyQuery(
+        ICache $cache,
+        bool $cacheEnabled,
+        IProvider|IRecordProvider|null $provider = null,
+        ?QueryBuilder $builder = null,
+    ): IRecordQuery {
+        if ($provider instanceof IProvider || ($provider === null && $builder !== null)) {
+            return new SqlRecordQuery($provider ?? new DatabaseProvider(), $builder ?? new QueryBuilder(), $cache, $cacheEnabled);
+        }
+
+        return ($provider ?? new RecordProvider())->newQuery($cache, $cacheEnabled);
     }
 }
