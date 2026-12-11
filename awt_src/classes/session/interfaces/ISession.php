@@ -76,4 +76,6 @@ interface ISession
      * Clears the session without destroying it
      */
     public static function clear(): void;
+
+    public static function exists(string $key): bool;
 }

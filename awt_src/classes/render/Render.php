@@ -16,6 +16,9 @@ use Throwable;
  */
 class Render
 {
+    // The legacy HTML parser keeps HTML5 elements but reports them as invalid tags.
+    protected const HTML_PARSE_OPTIONS = LIBXML_NOERROR;
+
     public array $routes = [];
     public string $localAssetPath;
     public array $bundle;
@@ -29,12 +32,12 @@ class Render
      * @param string $html The HTML content to load into the DOMDocument. Defaults to a basic HTML structure.
      * @return DOMDocument The created and loaded DOMDocument instance.
      */
-    public function createDocument(string $html = "<html lang=''></html>"): DOMDocument
+    public function createDocument(string $html = "<html lang='en'></html>"): DOMDocument
     {
         try {
             $this->dom = new DOMDocument();
             $this->dom->formatOutput = true;
-            $this->dom->loadHTML($html);
+            $this->dom->loadHTML($html, self::HTML_PARSE_OPTIONS);
             return $this->dom;
         } catch (Exception $exception) {
             die("AWT Renderer: Failed to create document.");

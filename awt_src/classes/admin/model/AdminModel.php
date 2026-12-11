@@ -28,6 +28,7 @@ use /**
  * and structuring data logic.
  */
     model\Model;
+use MongoDB\Driver\Session;
 use /**
  * The SessionHandler class provides a way to manage session operations in a standardized manner.
  * It implements custom session storage handlers for reading, writing, updating, and deleting session data.
@@ -54,7 +55,6 @@ class AdminModel extends Model
     public ?string $firstname;
     public ?string $lastname;
     public ?string $email;
-    private SessionHandler $session;
 
     public ?string $role;
     public ?string $password;
@@ -69,15 +69,16 @@ class AdminModel extends Model
         parent::__construct();
 
         if (is_null($id) && !$manual) {
-            $this->session = new SessionHandler();
-            $this->session->SessionHandler();
-            $id = (int)$_SESSION['admin']['id'];
+            SessionHandler::start();
+            if(SessionHandler::exists("admin") && isset(SessionHandler::get("admin")["id"])) {
+                $this->id = (int)SessionHandler::get("admin")["id"];
+            }
         }
 
         if (!$manual) {
             $this->selectByID($id, "awt_admin");
             $this->username = $this->getParam("username");
-            $this->profile_picture = $this->getParam("profile_picture");
+            $this->profile_picture =  $this->getParam("profile_picture");
             $this->permission_level = $this->getParam("permission_level");
             $this->role = $this->roles[$this->permission_level];
             $this->password = $this->getParam("password");
