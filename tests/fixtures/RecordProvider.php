@@ -9,7 +9,7 @@ use database\interface\IRecordProvider;
 use database\interface\IRecordQuery;
 use database\provider\RecordProvider;
 use database\provider\SqlRecordProvider;
-use service\interfaces\IServiceProvider;
+use service\ServiceProviderBase;
 
 final class DocumentRecordProvider implements IRecordProvider
 {
@@ -21,7 +21,7 @@ final class DocumentRecordProvider implements IRecordProvider
     }
 }
 
-class DocumentRecordService implements IServiceProvider
+class DocumentRecordService extends ServiceProviderBase
 {
     public static function getName(): string
     {

@@ -104,11 +104,20 @@ abstract class RuntimeAPI implements IRuntimeAPI, IRuntimeBaseCapabilities
         if (!in_array(ERuntimeFlags::ServiceProvider, $this->runtime->getFlags(), true)) {
             throw new \LogicException('Registering service providers requires the ServiceProvider runtime flag.');
         }
+        $provider->setProviderName($this->runtime->getRuntimeName());
+        $provider->onEnable();
         $this->runtime->getServiceRepository()->addService($provider);
     }
 
     public function removeServiceProvider(IServiceProvider $provider): void
     {
+        $provider->setProviderName($this->runtime->getRuntimeName());
+        $provider->onDisable();
         $this->runtime->getServiceRepository()->removeService($provider::getName());
+    }
+
+    public function removeServiceByProviderName(string $providerName): bool
+    {
+        return $this->runtime->getServiceRepository()->removeServiceByProviderName($providerName);
     }
 }

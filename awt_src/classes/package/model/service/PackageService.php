@@ -6,6 +6,7 @@ use package\model\InstalledPackage;
 use package\model\repository\interfaces\IPackageRepository;
 use package\model\repository\PackageRepository;
 use package\model\service\interface\IPackageService;
+use service\ServiceRepository;
 
 class PackageService implements IPackageService
 {
@@ -49,18 +50,27 @@ class PackageService implements IPackageService
     }
 
     public function enablePackage(int $id): void { $this->setStatus($id, true); }
-    public function disablePackage(int $id): void { $this->setStatus($id, false); }
 
-    private function setStatus(int $id, bool $status): void
+    public function disablePackage(int $id): void
+    {
+        ServiceRepository::disableStoredServicesByProviderName($this->setStatus($id, false));
+    }
+
+    public function uninstallPackageServices(int $id): void
+    {
+        ServiceRepository::uninstallStoredServicesByProviderName($this->setStatus($id, false));
+    }
+
+    private function setStatus(int $id, bool $status): string
     {
         $package = $this->repository->getPackageById($id);
         if ($package === null) {
             throw new \OutOfBoundsException("Package with ID {$id} not found.");
         }
-        if ((bool) $package['status'] === $status) return;
-        if (!$this->repository->setStatus($id, $status)) {
+        if ((bool) $package['status'] !== $status && !$this->repository->setStatus($id, $status)) {
             throw new \RuntimeException('Failed to persist package status.');
         }
+        return $package['name'];
     }
 
     private function mapPackages(array $data): array

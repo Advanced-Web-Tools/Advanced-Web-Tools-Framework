@@ -24,7 +24,17 @@ $loader->sharedObjects = $shared;
 $loader->CLIHandler = $cliHandler ?? null;
 $orchestrator = new RuntimeOrchestrator($loader, $runtimeLoader->getLoaded(), $service->getInstalled());
 $orchestrator->run();
-$loader->getServiceRepository()->saveOnChanges();
+$serviceProviderRepo->saveOnChanges(static function () use ($serviceProviderRepo, $service): bool {
+    // A package can be disabled while this process is starting its runtime.
+    $activeNames = array_fill_keys(array_map(static fn ($package) => $package->getName(), $service->getActive()), true);
+    foreach ($serviceProviderRepo->getServices() as $provider) {
+        $name = $provider->getProviderName();
+        if ($name !== '' && !isset($activeNames[$name])) {
+            return false;
+        }
+    }
+    return true;
+});
 $shared = $loader->sharedObjects;
 $eventDispatcher = $loader->eventDispatcher ?? $eventDispatcher;
 return $loader;

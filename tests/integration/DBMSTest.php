@@ -32,9 +32,15 @@ use fixtures\dbms\PackageServices;
 use fixtures\dbms\PackageSortingOrder;
 use fixtures\dbms\TestDBMSCache;
 use fixtures\DocumentRecordProvider;
+use fixtures\DocumentRecordService;
+use package\facade\PackageFacade;
+use package\model\repository\PackageRepository;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
+use runtime\api\RuntimeAPI;
+use runtime\enums\ERuntimeFlags;
+use runtime\interface\IRuntime;
 use service\ServiceRepository;
 use uninstaller\cleanup\StorageCleanup;
 use uninstaller\interfaces\IPackageCleanup;
@@ -65,7 +71,7 @@ final class DBMSTest extends TestCase
     protected function tearDown(): void
     {
         if (isset($this->config)) {
-            foreach (['services', 'awt_db.php', 'package-registry.sqlite', 'owned-file', 'other-file'] as $file) {
+            foreach (['services', 'services.lock', 'awt_db.php', 'package-registry.sqlite', 'owned-file', 'other-file'] as $file) {
                 $path = $this->config . '/' . $file;
                 if (is_file($path)) {
                     unlink($path);
@@ -122,6 +128,108 @@ final class DBMSTest extends TestCase
         $override = DBMS::configure(['default' => ['options' => ['path' => ':memory:']]])->open();
         self::assertNotSame($package, $override);
         self::assertFalse(defined('DB_TYPE'));
+    }
+
+    public function testServicesCanBeRemovedByTheirPersistedRuntimeName(): void
+    {
+        require_once dirname(__DIR__) . '/fixtures/RecordProvider.php';
+        $serviceName = PackageServices::getName();
+        $providerClass = PackageServices::class;
+        $legacyServices = sprintf('a:1:{%sO:%d:"%s":0:{}}', serialize($serviceName), strlen($providerClass), $providerClass);
+        file_put_contents(ServiceRepository::getStoragePath(), $legacyServices);
+        $repository = new ServiceRepository();
+        $repository->loadServices();
+
+        $runtime = $this->createStub(IRuntime::class);
+        $runtime->method('getFlags')->willReturn([ERuntimeFlags::ServiceProvider]);
+        $runtime->method('getRuntimeName')->willReturn('dbms-package');
+        $runtime->method('getServiceRepository')->willReturn($repository);
+        $api = new class($runtime) extends RuntimeAPI {
+            public function __construct(IRuntime $runtime) { $this->runtime = $runtime; }
+            public function main(): void {}
+        };
+
+        self::assertSame('', $repository->getService($serviceName)->getProviderName());
+        self::assertFalse($repository->saveOnChanges());
+        $api->addServiceProvider(new PackageServices());
+        self::assertTrue($repository->saveOnChanges());
+
+        $api->addServiceProvider(new PackageConfigurationServices());
+        $other = new DocumentRecordService();
+        $other->setProviderName('records-package');
+        self::assertTrue($repository->addService($other));
+        self::assertTrue($repository->saveOnChanges());
+
+        $repository->loadServices();
+        self::assertSame('dbms-package', $repository->getService($serviceName)->getProviderName());
+        self::assertFalse($api->removeServiceByProviderName('unknown'));
+        self::assertTrue($api->removeServiceByProviderName('dbms-package'));
+        self::assertFalse($api->removeServiceByProviderName('dbms-package'));
+        self::assertTrue($repository->saveOnChanges());
+        self::assertSame([$other::getName()], array_keys($repository->loadServices()));
+    }
+
+    public function testDisablingPackagePersistsServiceRemovalAndRejectsStaleRegistrations(): void
+    {
+        $database = DataBase::open(dbms: DBMS::configure(['default' => ['options' => ['path' => ':memory:']]]));
+        $database->schema()->define('awt_package')
+            ->field(Field::INT('id')->primary())
+            ->field(Field::VARCHAR('name', 50))
+            ->field(Field::INT('status'))
+            ->create();
+        $packages = $database->source('awt_package');
+        $packages->insert(['id' => 7, 'name' => 'Notes', 'status' => 1]);
+        $facade = new PackageFacade(new PackageRepository($database));
+
+        $owner = new PackageServices();
+        $owner->setProviderName('Notes');
+        $other = new PackageConfigurationServices();
+        $other->setProviderName('Other');
+        $services = new ServiceRepository();
+        self::assertTrue($services->addService($owner));
+        self::assertTrue($services->addService($other));
+        self::assertTrue($services->saveOnChanges());
+
+        $stale = new ServiceRepository();
+        $stale->loadServices();
+        self::assertTrue($stale->removeService($other::getName()));
+
+        $storage = ServiceRepository::getStoragePath();
+        $contents = file_get_contents($storage);
+        file_put_contents($storage, 'invalid registry');
+        try {
+            $facade->disablePackage(7);
+            self::fail('Disabling a package must report a failed service cleanup.');
+        } catch (RuntimeException $error) {
+            self::assertSame('Failed to remove stored services for package Notes.', $error->getMessage());
+        }
+        self::assertSame(0, (int) $packages->whereEquals('id', 7)->first()['status']);
+        file_put_contents($storage, $contents);
+
+        $hookCalls = 0;
+        PackageServices::$disableHook = static function () use (&$hookCalls): void {
+            if (++$hookCalls === 1) {
+                throw new RuntimeException('Retry disabling the service.');
+            }
+        };
+        PackageConfigurationServices::$disableHook = static function (): void {
+            self::fail('Disabling a package must only call its own service hooks.');
+        };
+        try {
+            $facade->disablePackage(7);
+            self::fail('Disabling a package must report a failed service hook.');
+        } catch (RuntimeException $error) {
+            self::assertSame('Disable hook for service test.dbms: Retry disabling the service.', $error->getMessage());
+        }
+        self::assertSame($contents, file_get_contents($storage));
+
+        $facade->disablePackage(7);
+        self::assertFalse($stale->saveOnChanges());
+        self::assertSame([$other::getName()], array_keys($services->loadServices()));
+
+        $facade->disablePackage(7);
+        self::assertSame(2, $hookCalls);
+        self::assertSame([$other::getName()], array_keys($services->loadServices()));
     }
 
     public function testAutomaticConfigurationReusesTheInstallersStagedConnection(): void
@@ -499,9 +607,10 @@ final class DBMSTest extends TestCase
         $schema->define('awt_package')
             ->field($schema->field('id', 'integer')->build())
             ->field($schema->field('name', 'string')->build())
+            ->field($schema->field('status', 'integer')->build())
             ->primaryKey('id')->create();
-        $database->source('awt_package')->insert(['id' => 7, 'name' => 'Notes']);
-        $database->source('awt_package')->insert(['id' => 8, 'name' => 'Other']);
+        $database->source('awt_package')->insert(['id' => 7, 'name' => 'Notes', 'status' => 1]);
+        $database->source('awt_package')->insert(['id' => 8, 'name' => 'Other', 'status' => 1]);
         $registry = new SourceRegistry($database);
         $registry->install();
         $registry->install();
@@ -559,18 +668,40 @@ final class DBMSTest extends TestCase
         self::assertSame(['id', 'content'], array_column($columns, 'column_name'));
         self::assertSame(['integer', 'string'], array_column($columns, 'column_type'));
 
+        require_once dirname(__DIR__) . '/fixtures/RecordProvider.php';
+        $services = new ServiceRepository();
+        foreach ([new PackageServices(), new DocumentRecordService()] as $provider) {
+            $provider->setProviderName('Notes');
+            self::assertTrue($services->addService($provider));
+        }
+        $otherService = new PackageConfigurationServices();
+        $otherService->setProviderName('Other');
+        self::assertTrue($services->addService($otherService));
+        self::assertTrue($services->saveOnChanges());
+
+        $hookCalls = 0;
+        PackageServices::$disableHook = static function (): void {
+            self::fail('Uninstalling a package must run its uninstall hook.');
+        };
+        PackageServices::$uninstallHook = static function () use (&$hookCalls, $ownedFile): void {
+            self::assertFileExists($ownedFile);
+            ++$hookCalls;
+        };
+
         $verifyOrder = $this->createMock(IPackageCleanup::class);
         $verifyOrder->expects(self::once())->method('clean')->with(7, 'Notes')->willReturnCallback(
-            static function () use ($fresh, $registry): array {
+            static function () use ($fresh, $registry, $otherService): array {
                 self::assertFalse($fresh->schema()->sourceExists('package_notes'));
                 self::assertFalse($fresh->schema()->sourceExists('note_tags'));
                 self::assertSame([], $registry->findByOwner(7));
                 self::assertNotNull($fresh->source('awt_package')->whereEquals('id', 7)->first());
+                self::assertSame([$otherService::getName()], array_keys((new ServiceRepository())->loadServices()));
                 return [];
             },
         );
         $uninstaller = new PackageUninstaller([$verifyOrder, new StorageCleanup($fresh, new LocalFileSystemService())], $fresh);
         self::assertTrue($uninstaller->uninstall(7), implode("\n", $uninstaller->getErrors()));
+        self::assertSame(1, $hookCalls);
         self::assertNull($fresh->source('awt_package')->whereEquals('id', 7)->first());
         self::assertSame(['other_notes'], $registry->findByOwner(8));
         self::assertTrue($fresh->schema()->sourceExists('other_notes'));
@@ -593,7 +724,24 @@ final class DBMSTest extends TestCase
         self::assertSame(['other_notes'], $registry->findByOwner(8));
         self::assertNotNull($fresh->source('awt_package')->whereEquals('id', 8)->first());
         $freshSchema->drop('external_notes');
+
+        (new PackageFacade(new PackageRepository($fresh)))->disablePackage(8);
+        self::assertSame([], $services->loadServices());
+        self::assertSame([], ServiceRepository::getStoredBindings());
+        self::assertTrue($services->saveServices());
+
+        $otherHookCalls = 0;
+        PackageConfigurationServices::$uninstallHook = static function () use (&$otherHookCalls): void {
+            if (++$otherHookCalls === 1) {
+                throw new RuntimeException('Retry service cleanup.');
+            }
+        };
+        self::assertFalse($retry->uninstall(8));
+        self::assertSame(['Package services: Uninstall hook for service test.dbms.configuration: Retry service cleanup.'], $retry->getErrors());
+        self::assertNotNull($fresh->source('awt_package')->whereEquals('id', 8)->first());
         self::assertTrue($retry->uninstall(8), implode("\n", $retry->getErrors()));
+        self::assertSame(2, $otherHookCalls);
+        self::assertSame([], (new ServiceRepository())->loadServices());
     }
 
     public function testFailedBundledIndexLeavesSqliteFieldAndCatalogUnchanged(): void

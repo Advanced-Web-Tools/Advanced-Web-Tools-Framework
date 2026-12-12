@@ -17,12 +17,19 @@ use dbms\provider\sqlite\ISqliteAdapterFactory;
 use dbms\query\Filter;
 use LogicException;
 use service\interfaces\IServiceBindingsProvider;
+use service\ServiceProviderBase;
 
-final class PackageServices implements IServiceBindingsProvider
+final class PackageServices extends ServiceProviderBase implements IServiceBindingsProvider
 {
+    public static ?\Closure $disableHook = null;
+    public static ?\Closure $uninstallHook = null;
+
     public static function getName(): string { return 'test.dbms'; }
     public static function getNamespace(): string { return self::class; }
     public static function getReplaceNamespace(): string { return self::class; }
+
+    public function onDisable(): void { self::$disableHook?->__invoke(); }
+    public function onUninstall(): void { self::$uninstallHook?->__invoke(); }
 
     public static function getServiceBindings(): array
     {
@@ -36,11 +43,16 @@ final class PackageServices implements IServiceBindingsProvider
 
 final class PackageFilter extends Filter {}
 
-final class PackageConfigurationServices implements IServiceBindingsProvider
+final class PackageConfigurationServices extends ServiceProviderBase implements IServiceBindingsProvider
 {
+    public static ?\Closure $disableHook = null;
+    public static ?\Closure $uninstallHook = null;
+
     public static function getName(): string { return 'test.dbms.configuration'; }
     public static function getNamespace(): string { return self::class; }
     public static function getReplaceNamespace(): string { return self::class; }
+    public function onDisable(): void { self::$disableHook?->__invoke(); }
+    public function onUninstall(): void { self::$uninstallHook?->__invoke(); }
     public static function getServiceBindings(): array
     {
         return [IConnectionConfiguration::class => PackageConnectionConfiguration::class];
