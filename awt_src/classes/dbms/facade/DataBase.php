@@ -2,15 +2,8 @@
 
 namespace dbms\facade;
 
-use database\interface\ICache;
-use database\interface\IProvider;
-use database\interface\IRecordProvider;
-use database\interface\IRecordQuery;
-use database\provider\DatabaseProvider;
-use database\provider\RecordProvider;
-use database\provider\SqlRecordQuery;
-use database\query\QueryBuilder;
 use dbms\DBMS;
+use dbms\interfaces\IAffectedRows;
 use dbms\interfaces\IDatabaseConnection;
 use dbms\interfaces\IDBMS;
 use dbms\interfaces\ISchemaManager;
@@ -38,24 +31,36 @@ class DataBase
         return $builder instanceof ISourceQuery ? $builder : new SourceQuery($connection, $builder);
     }
 
+    public function updateMatching(ISourceQuery $query, array $data): bool
+    {
+        $connection = $this->connection();
+        $count = $connection instanceof IAffectedRows ? $connection->updateRows($query->build(), $data) : null;
+        if ($count !== null) {
+            return $count > 0;
+        }
+
+        $matched = $query->first() !== null;
+        $query->update($data);
+        return $matched;
+    }
+
+    public function deleteMatching(ISourceQuery $query): bool
+    {
+        $connection = $this->connection();
+        $count = $connection instanceof IAffectedRows ? $connection->deleteRows($query->build()) : null;
+        if ($count !== null) {
+            return $count > 0;
+        }
+
+        $matched = $query->first() !== null;
+        $query->delete();
+        return $matched;
+    }
+
     public function schema(): ISchemaManager { return $this->connection()->schema(); }
 
     public function transaction(callable $callback): mixed
     {
         return $this->connection()->transaction(fn() => $callback($this));
-    }
-
-    /** @internal Entry point for DatabaseManager and its existing provider contracts. */
-    public static function legacyQuery(
-        ICache $cache,
-        bool $cacheEnabled,
-        IProvider|IRecordProvider|null $provider = null,
-        ?QueryBuilder $builder = null,
-    ): IRecordQuery {
-        if ($provider instanceof IProvider || ($provider === null && $builder !== null)) {
-            return new SqlRecordQuery($provider ?? new DatabaseProvider(), $builder ?? new QueryBuilder(), $cache, $cacheEnabled);
-        }
-
-        return ($provider ?? new RecordProvider())->newQuery($cache, $cacheEnabled);
     }
 }

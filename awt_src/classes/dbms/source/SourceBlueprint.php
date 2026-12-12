@@ -4,6 +4,7 @@ namespace dbms\source;
 
 use dbms\exceptions\FieldException;
 use dbms\exceptions\SourceException;
+use dbms\field\FieldBlueprint;
 use dbms\interfaces\IFieldDefinition;
 use dbms\interfaces\IOwnedSourceDefinition;
 use dbms\interfaces\IServiceResolver;
@@ -15,6 +16,7 @@ class SourceBlueprint implements ISourceBlueprint
 {
     private array $fields = [];
     private array $primaryKey = [];
+    private array $fieldPrimaryKey = [];
     private array $indexes = [];
     private array $foreignKeys = [];
     private ?string $description = null;
@@ -26,10 +28,23 @@ class SourceBlueprint implements ISourceBlueprint
         private readonly IServiceResolver $services,
     ) {}
 
-    public function field(IFieldDefinition $field): static
+    public function field(IFieldDefinition|FieldBlueprint $field): static
     {
+        $primary = false;
+        $index = null;
+        if ($field instanceof FieldBlueprint) {
+            $primary = $field->isPrimary();
+            $index = $field->indexDefinition($this->source);
+            $field = $field->build($this->services->implementation(IFieldDefinition::class));
+        }
         if (isset($this->fields[$field->name])) {
             throw new FieldException("Duplicate field {$field->name}.");
+        }
+        if ($index !== null) {
+            $this->index(...$index);
+        }
+        if ($primary) {
+            $this->fieldPrimaryKey[] = $field->name;
         }
         $this->fields[$field->name] = $field;
         return $this;
@@ -79,9 +94,13 @@ class SourceBlueprint implements ISourceBlueprint
         if ($this->ownerId !== null && !is_a($definition, IOwnedSourceDefinition::class, true)) {
             throw new SourceException('The configured source definition does not support specifying an owner.');
         }
+        $primaryKey = $this->primaryKey ?: $this->fieldPrimaryKey;
+        if (array_diff($this->fieldPrimaryKey, $primaryKey) !== []) {
+            throw new SourceException('Column primary key declarations must agree with the source primary key.');
+        }
         $ownership = $this->ownerId === null ? [] : [$this->ownerId];
         return new $definition(
-            $this->source, array_values($this->fields), $this->primaryKey, array_values($this->indexes),
+            $this->source, array_values($this->fields), $primaryKey, array_values($this->indexes),
             array_values($this->foreignKeys), $this->description, ...$ownership,
         );
     }

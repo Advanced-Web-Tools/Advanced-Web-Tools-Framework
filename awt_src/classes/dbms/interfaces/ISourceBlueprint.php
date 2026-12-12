@@ -2,9 +2,11 @@
 
 namespace dbms\interfaces;
 
+use dbms\field\FieldBlueprint;
+
 interface ISourceBlueprint
 {
-    public function field(IFieldDefinition $field): static;
+    public function field(IFieldDefinition|FieldBlueprint $field): static;
     public function primaryKey(string ...$fields): static;
     /** @param non-empty-list<string> $fields */
     public function index(string $name, array $fields, bool $unique = false): static;

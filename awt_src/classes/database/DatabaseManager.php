@@ -12,7 +12,8 @@ use database\interface\IRecordSchema;
 use database\provider\SqlRecordQuery;
 use database\query\QueryBuilder;
 use database\trait\DoNotCache;
-use dbms\facade\DataBase;
+use database\provider\DatabaseProvider;
+use database\provider\RecordProvider;
 use LogicException;
 
 /**
@@ -165,9 +166,18 @@ class DatabaseManager
 
     private function recordQuery(): IRecordQuery
     {
-        return $this->query ??= DataBase::legacyQuery(
-            $this->cache ??= new DatabaseCache(), $this->cacheOn, $this->provider, $this->builder,
-        );
+        if ($this->query !== null) {
+            return $this->query;
+        }
+
+        $cache = $this->cache ??= new DatabaseCache();
+        if ($this->provider instanceof IProvider || ($this->provider === null && $this->builder !== null)) {
+            return $this->query = new SqlRecordQuery(
+                $this->provider ?? new DatabaseProvider(), $this->builder ?? new QueryBuilder(), $cache, $this->cacheOn,
+            );
+        }
+
+        return $this->query = ($this->provider ?? new RecordProvider())->newQuery($cache, $this->cacheOn);
     }
 
     private function joinableQuery(): IJoinableRecordQuery

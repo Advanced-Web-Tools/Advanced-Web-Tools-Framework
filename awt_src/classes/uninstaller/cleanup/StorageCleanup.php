@@ -2,33 +2,39 @@
 
 namespace uninstaller\cleanup;
 
+use dbms\facade\DataBase;
 use uninstaller\interfaces\IPackageCleanup;
 use vfs\storage\enums\EOwnerType;
 use vfs\storage\interfaces\IFileSystemService;
-use vfs\storage\interfaces\IStorageRepository;
 
 class StorageCleanup implements IPackageCleanup
 {
     public function __construct(
-        private readonly IStorageRepository $repository,
+        private readonly DataBase $database,
         private readonly IFileSystemService $fileSystem,
     ) {}
 
     public function clean(int $id, string $name): array
     {
         $errors = [];
-        foreach ($this->repository->fetchByOwnerTypeAndOwner(EOwnerType::PACKAGE, $id) as $entry) {
+        $filter = $this->database->connection()->filters();
+        $owner = $filter::allOf(
+            $filter::eq('ownerType', EOwnerType::PACKAGE->value),
+            $filter::eq('ownerId', $id),
+        );
+        $entries = $this->database->source('awt_storage')->select(['id', 'path'])->where($owner)->get();
+
+        foreach ($entries as $entry) {
             try {
-                $path = $entry->getPath();
+                $path = $entry['path'];
                 if ($this->fileSystem->exists($path) && !$this->fileSystem->delete($path)) {
                     throw new \RuntimeException("Failed to delete storage file: {$path}");
                 }
-                // Keep the record on file deletion failure so cleanup can be retried.
-                if (!$this->repository->delete($entry)) {
-                    throw new \RuntimeException('Failed to purge storage record.');
-                }
+                $this->database->source('awt_storage')
+                    ->where($filter::allOf($owner, $filter::eq('id', (int) $entry['id'])))
+                    ->delete();
             } catch (\Throwable $error) {
-                $errors[] = 'Storage entry ' . $entry->getId() . ': ' . $error->getMessage();
+                $errors[] = 'Storage entry ' . $entry['id'] . ': ' . $error->getMessage();
             }
         }
         return $errors;

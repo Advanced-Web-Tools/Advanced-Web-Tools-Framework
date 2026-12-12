@@ -4,6 +4,8 @@ namespace dbms;
 
 use dbms\exceptions\ProviderException;
 use dbms\exceptions\SourceException;
+use dbms\facade\DataBase;
+use dbms\interfaces\IAffectedRows;
 use dbms\interfaces\IDatabaseAdapter;
 use dbms\interfaces\IDatabaseConnection;
 use dbms\interfaces\IDatabaseQueryBuilder;
@@ -23,10 +25,11 @@ use dbms\interfaces\ITransactionalAdapter;
 use dbms\interfaces\IUncachedReads;
 use dbms\provider\sql\IPdoConnection;
 use dbms\provider\sql\PdoTransaction;
+use dbms\source\SourceRegistry;
 use PDO;
 use Throwable;
 
-class DatabaseConnection implements IDatabaseConnection, ISchemaManager, IUncachedReads, IPdoConnection
+class DatabaseConnection implements IDatabaseConnection, ISchemaManager, IUncachedReads, IPdoConnection, IAffectedRows
 {
     private ?ISourceManager $sourceManager = null;
     private readonly ?IDBMSCache $cache;
@@ -59,7 +62,7 @@ class DatabaseConnection implements IDatabaseConnection, ISchemaManager, IUncach
             $manager = $this->services->implementation(ISourceManager::class);
             $this->sourceManager = new $manager(
                 $this->schemaBackend(), $this->services, $this->assertSchemaChangeAllowed(...), $this->invalidate(...),
-                $this->sources,
+                $this->sources, new SourceRegistry(new DataBase($this)),
             );
         }
         return $this->sourceManager;
@@ -111,6 +114,32 @@ class DatabaseConnection implements IDatabaseConnection, ISchemaManager, IUncach
     {
         $this->adapter->delete($query);
         $this->invalidate();
+    }
+
+    public function updateRows(IQuery $query, array $data): ?int
+    {
+        if (!$this->adapter instanceof IAffectedRows) {
+            return null;
+        }
+
+        $count = $this->adapter->updateRows($query, $data);
+        if ($count !== null) {
+            $this->invalidate();
+        }
+        return $count;
+    }
+
+    public function deleteRows(IQuery $query): ?int
+    {
+        if (!$this->adapter instanceof IAffectedRows) {
+            return null;
+        }
+
+        $count = $this->adapter->deleteRows($query);
+        if ($count !== null) {
+            $this->invalidate();
+        }
+        return $count;
     }
 
     public function transaction(callable $callback): mixed
