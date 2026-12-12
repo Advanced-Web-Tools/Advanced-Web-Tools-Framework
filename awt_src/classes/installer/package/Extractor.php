@@ -84,6 +84,16 @@ class Extractor implements IExtractor
         if($this->zip->status !== ZipArchive::ER_OK){
             throw new RuntimeException("There was an error extracting the package. ZIP status: {$this->zip->status}");
         }
+        for ($i = 0; $i < $this->zip->numFiles; $i++) {
+            $name = $this->zip->getNameIndex($i);
+            if ($name === false || str_contains($name, "\0") || preg_match('#^(?:[/\\\\]|[A-Za-z]:)#', $name)) {
+                throw new RuntimeException('Unsafe ZIP entry path.');
+            }
+            $parts = preg_split('#[/\\\\]#', $name);
+            if (in_array('..', $parts, true)) {
+                throw new RuntimeException('Unsafe ZIP entry path.');
+            }
+        }
     }
 
 

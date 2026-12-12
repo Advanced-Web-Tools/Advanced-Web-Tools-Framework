@@ -783,7 +783,7 @@ const stepInfo = [
 ];
 let busy = false;
 let databaseType = 'sqlite';
-let packageSource = 'url';
+let packageSource = 'zip';
 let selectedFiles = [];
 const drafts = {};
 const hints = {'Website Name':'The name shown across your website.', 'Hostname Path':'Use / for the root, or a path such as /my-site/.', 'Session HTTPS Only':'Send session cookies only over HTTPS.', 'Session HTTP Only':'Keep session cookies inaccessible to JavaScript.', 'Session ID Regeneration Time':'Time in seconds between session ID renewals. Default: 900.', 'Session SameSite':'Restrict session cookies on requests from other websites.'};
@@ -838,11 +838,11 @@ function render() {
   if (state.admin_created) html += '<div class="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>An administrator has already been created. Enter new details to replace it.</span></div>';
  } else if (step === 5) {
   if (state.profile === 'framework') {
-   html += `<div class="cards"><button type="button" class="card source-card" data-package-source="url"><i class="fa-solid fa-arrow-up-right-from-square source-arrow" aria-hidden="true"></i><i class="fa-solid fa-link card-icon" aria-hidden="true"></i><h2>From URL</h2><p>Have a download link? Add a package directly from a trusted ZIP URL.</p></button><button type="button" class="card source-card" data-package-source="zip"><i class="fa-solid fa-arrow-up-right-from-square source-arrow" aria-hidden="true"></i><i class="fa-solid fa-file-zipper card-icon" aria-hidden="true"></i><h2>From ZIP</h2><p>Already have a package? Drop in a ZIP file from your computer.</p></button></div><div class="note"><i class="fa-solid fa-cube" aria-hidden="true"></i><span>Add as many packages as you need. Dependencies install automatically, and every installed package is enabled.</span></div>`;
+   html += `<div class="cards"><button type="button" class="card source-card" data-package-source="zip"><i class="fa-solid fa-arrow-up-right-from-square source-arrow" aria-hidden="true"></i><i class="fa-solid fa-file-zipper card-icon" aria-hidden="true"></i><h2>Upload ZIP</h2><p>Choose or drop a package ZIP file from your computer.</p><span class="badge">Recommended</span></button><button type="button" class="card source-card" data-package-source="url"><i class="fa-solid fa-arrow-up-right-from-square source-arrow" aria-hidden="true"></i><i class="fa-solid fa-link card-icon" aria-hidden="true"></i><h2>From URL / GitHub</h2><p>Paste a GitHub repo URL or a direct ZIP download link.</p></button></div><div class="note"><i class="fa-solid fa-cube" aria-hidden="true"></i><span>Add as many packages as you need. Dependencies install automatically, and every installed package is enabled.</span></div>`;
    if (state.packages.length) html += `<h2 class="group-title">Installed packages</h2><ul class="package-list">${state.packages.map(name => `<li><i class="fa-solid fa-check" aria-hidden="true"></i>${escape(name)}<span style="margin-left:auto;color:var(--muted)">Enabled</span></li>`).join('')}</ul>`;
    else html += '<div class="note"><span>Packages are optional. You can finish now and add them later.</span></div>';
   } else if (state.packages_done) html += `<div class="status-box"><i class="fa-solid fa-check" aria-hidden="true"></i><h2>Everything is installed and enabled.</h2><p>Your CMS and its dependencies are ready. Choose Next to finish setup.</p><ul class="package-list">${state.packages.map(name => `<li><i class="fa-solid fa-check" aria-hidden="true"></i>${escape(name)}<span style="margin-left:auto;color:var(--muted)">Enabled</span></li>`).join('')}</ul></div>`;
-  else html += '<div class="status-box"><i class="fa-solid fa-box-open" aria-hidden="true"></i><h2>Let’s get AWT CMS ready.</h2><p>We’ll download the CMS and install its dependencies. If an attempt fails, you can retry here without losing your settings or administrator account.</p></div>';
+  else html += '<div class="status-box"><i class="fa-solid fa-box-open" aria-hidden="true"></i><h2>Let’s get AWT CMS ready.</h2><p>We’ll download the CMS and install its dependencies, or you can upload a ZIP / paste a GitHub repo or ZIP URL below.</p></div><div class="cards" style="margin-top:20px"><button type="button" class="card source-card" data-package-source="zip"><i class="fa-solid fa-arrow-up-right-from-square source-arrow" aria-hidden="true"></i><i class="fa-solid fa-file-zipper card-icon" aria-hidden="true"></i><h2>Upload ZIP</h2><p>Choose or drop a package ZIP file from your computer.</p><span class="badge">Recommended</span></button><button type="button" class="card source-card" data-package-source="url"><i class="fa-solid fa-arrow-up-right-from-square source-arrow" aria-hidden="true"></i><i class="fa-solid fa-link card-icon" aria-hidden="true"></i><h2>From URL / GitHub</h2><p>Paste a GitHub repo URL or a direct ZIP download link.</p></button></div>';
  } else html += `<div class="status-box"><h2>${state.profile === 'cms' ? 'Your CMS. Your canvas.' : 'A foundation for your ideas.'}</h2><p>${state.profile === 'cms' ? 'Sign in with your administrator account to start shaping your website.' : 'Start building your application, explore the framework, or add your first package.'}</p></div>`;
  $('screen').innerHTML = html;
  $('back').disabled = busy || step === 1 || step === 6;
@@ -947,8 +947,13 @@ function showFailure(message) {
 function openPackageDialog(source) {
  if (busy) return;
  packageSource = source;
- $('package-title').textContent = source === 'url' ? 'Add a package from URL.' : 'Add packages from ZIP.';
- $('package-description').textContent = source === 'url' ? 'Paste a download link. You can add another package when this one is ready.' : 'Choose one or more ZIP packages. We’ll install them one at a time, including their dependencies.';
+ const single = state.profile === 'cms';
+ $('package-files').multiple = !single;
+ if (single && selectedFiles.length > 1) selectedFiles = selectedFiles.slice(0, 1);
+ $('package-title').textContent = source === 'url' ? 'Add a package from URL.' : single ? 'Add a package from ZIP.' : 'Add packages from ZIP.';
+ $('package-description').textContent = source === 'url' ? 'Paste a download link. You can add another package when this one is ready.' : single ? 'Choose one ZIP bundle to install the CMS and its dependencies.' : 'Choose one or more ZIP packages. We’ll install them one at a time, including their dependencies.';
+ $('drop-zone').querySelector('strong').textContent = single ? 'Drop your ZIP file here' : 'Drop your ZIP files here';
+ $('drop-zone').querySelector('small').textContent = single ? 'or click to choose a file · Up to 512 MB' : 'or click to choose files · Up to 512 MB per ZIP';
  $('package-url-fields').hidden = source !== 'url';
  $('package-zip-fields').hidden = source !== 'zip';
  $('package-url').disabled = source !== 'url';
@@ -964,12 +969,21 @@ function renderFiles() {
 }
 function addFiles(files) {
  const incoming = Array.from(files);
+ if (state.profile === 'cms' && incoming.length > 1) {
+  $('package-dialog').close();
+  showFailure('Choose one ZIP bundle for the CMS profile.');
+  return;
+ }
  if (incoming.some(file => !file.name.toLowerCase().endsWith('.zip') || file.size > 536870912)) {
   $('package-dialog').close();
   showFailure('Choose ZIP files smaller than 512 MB each.');
   return;
  }
- for (const file of incoming) if (!selectedFiles.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) selectedFiles.push(file);
+ if (state.profile === 'cms') {
+  if (incoming.length === 1) selectedFiles = [incoming[0]];
+ } else {
+  for (const file of incoming) if (!selectedFiles.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) selectedFiles.push(file);
+ }
  renderFiles();
 }
 $('package-form').addEventListener('submit', async event => {
@@ -1003,8 +1017,7 @@ $('installer-form').addEventListener('submit', async event => {
  if (state.step === 3) { values.settings = {...values}; }
  if (state.step === 4) values.skip_admin = $('skip-admin')?.checked || false;
  if (state.step === 5 && state.profile === 'cms' && !state.packages_done) { await request('packages'); return; }
- const success = await request('next', values);
- if (success && state.step === 5 && state.profile === 'cms' && !state.packages_done) await request('packages');
+ await request('next', values);
 });
 $('back').addEventListener('click', () => { remember(); request('back'); });
 $('help').addEventListener('click', () => { $('help-copy').textContent = stepInfo[state.step-1][4]; $('help-dialog').showModal(); });
@@ -1017,7 +1030,6 @@ if (state.rollback_error || state.notice) {
  $('error').hidden = false;
  showFailure($('error').textContent);
 }
-if (state.step === 5 && state.profile === 'cms' && !state.packages_done && !state.rollback_error && !state.notice) request('packages');
 </script>
 </body>
 </html>

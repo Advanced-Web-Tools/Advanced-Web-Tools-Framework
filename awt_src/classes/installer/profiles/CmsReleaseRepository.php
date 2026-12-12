@@ -25,7 +25,13 @@ final class CmsReleaseRepository
                     return strlen($chunk);
                 },
             ]);
-            if (!curl_exec($curl)) throw new \RuntimeException('Could not read the CMS release repository. Try again later.');
+            if (!curl_exec($curl)) {
+                $errno = curl_errno($curl);
+                $error = trim((string) curl_error($curl));
+                $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+                $detail = $error !== '' ? $error : ($status > 0 ? "HTTP {$status}" : "cURL error {$errno}");
+                throw new \RuntimeException("Could not read the CMS release repository ({$detail}). Try again, upload a ZIP below, or use php awt package:install.");
+            }
         } finally {
             curl_close($curl);
         }
