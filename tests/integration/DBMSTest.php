@@ -15,6 +15,7 @@ use dbms\exceptions\ProviderException;
 use dbms\exceptions\QueryException;
 use dbms\exceptions\SourceException;
 use dbms\facade\DataBase;
+use dbms\facade\Field;
 use dbms\interfaces\IAdapterFactory;
 use dbms\interfaces\IConnection;
 use dbms\interfaces\IDatabaseConnection;
@@ -23,6 +24,7 @@ use dbms\provider\mariadb\IMariaDbAdapterFactory;
 use dbms\provider\postgresql\IPostgreSqlAdapterFactory;
 use dbms\provider\sql\SqlAdapterFactory;
 use dbms\provider\sqlite\ISqliteAdapterFactory;
+use dbms\source\SourceRegistry;
 use fixtures\dbms\RoutingFactory;
 use fixtures\dbms\PackageConfigurationServices;
 use fixtures\dbms\PackageFilter;
@@ -34,6 +36,10 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 use service\ServiceRepository;
+use uninstaller\cleanup\StorageCleanup;
+use uninstaller\interfaces\IPackageCleanup;
+use uninstaller\PackageUninstaller;
+use vfs\storage\services\LocalFileSystemService;
 
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]
@@ -59,7 +65,7 @@ final class DBMSTest extends TestCase
     protected function tearDown(): void
     {
         if (isset($this->config)) {
-            foreach (['services', 'awt_db.php'] as $file) {
+            foreach (['services', 'awt_db.php', 'package-registry.sqlite', 'owned-file', 'other-file'] as $file) {
                 $path = $this->config . '/' . $file;
                 if (is_file($path)) {
                     unlink($path);
@@ -373,6 +379,10 @@ final class DBMSTest extends TestCase
         $schema = $db->schema();
         $field = $db->fieldDefinitions();
         $default = $db->fieldDefaults();
+        $database = new DataBase($db);
+        $schema->define('awt_package')->field($schema->field('id', 'integer')->build())->primaryKey('id')->create();
+        $database->source('awt_package')->insert(['id' => 7]);
+        (new SourceRegistry($database))->install();
 
         $schema->define('articles')
             ->ownedBy(7)
@@ -428,6 +438,164 @@ final class DBMSTest extends TestCase
         self::assertFalse($schema->sourceExists('posts'));
     }
 
+    public function testFieldFacadeMapsPhpTypesToBlueprints(): void
+    {
+        foreach ([
+            'int' => 'integer', 'double' => 'float', 'bool' => 'boolean',
+            'array' => 'array', 'string' => 'string', 'mixed' => 'string',
+        ] as $type => $expected) {
+            $field = Field::fromType($type, 'value')->build();
+            self::assertSame($expected, $field->type);
+            self::assertSame('value', $field->name);
+            self::assertFalse($field->nullable);
+        }
+        $value = new class {
+            public ?int $value;
+        };
+        $type = new ReflectionProperty($value, 'value')->getType();
+        $field = Field::fromType($type, 'value')->build();
+        self::assertSame('integer', $field->type);
+        self::assertTrue($field->nullable);
+        self::assertTrue(Field::fromType('null|string', 'value')->build()->nullable);
+        self::assertTrue(Field::fromType('int', 'id')->generated()->build()->generated);
+
+        $this->expectException(FieldException::class);
+        Field::fromType('int|string', 'ambiguous');
+    }
+
+    public function testFieldBlueprintDeclaresPrimaryKeysAndIndexes(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $database = DataBase::open(dbms: DBMS::configure(['default' => ['options' => ['pdo' => $pdo]]]));
+        $schema = $database->schema();
+        $schema->define('blueprint_notes')
+            ->field(Field::INT('id')->generated()->primary())
+            ->field(Field::VARCHAR('slug', 80)->unique())
+            ->field(Field::VARCHAR('title', 255)->index())
+            ->create();
+        self::assertSame(['id'], $schema->definition('blueprint_notes')->primaryKeyFields);
+        self::assertSame(1, $database->source('blueprint_notes')->insert(['slug' => 'draft', 'title' => 'Draft']));
+        $schema->addField('blueprint_notes', Field::VARCHAR('category', 80)->nullable()->index('notes_category'));
+        $indexes = array_column($pdo->query("PRAGMA index_list('blueprint_notes')")->fetchAll(PDO::FETCH_ASSOC), 'unique', 'name');
+        self::assertSame(1, $indexes['idx_blueprint_notes_slug']);
+        self::assertSame(0, $indexes['idx_blueprint_notes_title']);
+        self::assertSame(0, $indexes['notes_category']);
+
+        $schema->define('blueprint_tags')
+            ->field(Field::INT('note_id')->primary())
+            ->field(Field::INT('tag_id')->primary())
+            ->create();
+        self::assertSame(['note_id', 'tag_id'], $schema->definition('blueprint_tags')->primaryKeyFields);
+
+        $this->expectException(QueryException::class);
+        $database->source('blueprint_notes')->insert(['slug' => 'draft', 'title' => 'Other', 'category' => null]);
+    }
+
+    public function testPackageUninstallUsesThePersistentBlueprintRegistry(): void
+    {
+        $config = ['default' => ['options' => ['path' => $this->config . '/package-registry.sqlite']]];
+        $database = DataBase::open(dbms: DBMS::configure($config));
+        $schema = $database->schema();
+        $schema->define('awt_package')
+            ->field($schema->field('id', 'integer')->build())
+            ->field($schema->field('name', 'string')->build())
+            ->primaryKey('id')->create();
+        $database->source('awt_package')->insert(['id' => 7, 'name' => 'Notes']);
+        $database->source('awt_package')->insert(['id' => 8, 'name' => 'Other']);
+        $registry = new SourceRegistry($database);
+        $registry->install();
+        $registry->install();
+
+        try {
+            $schema->define('missing_owner')->ownedBy(999)
+                ->field($schema->field('id', 'integer')->build())->primaryKey('id')->create();
+            self::fail('An unknown owner must not leave an unregistered table.');
+        } catch (DBMSException) {
+            self::assertFalse($schema->sourceExists('missing_owner'));
+            self::assertNull($registry->getTableId('missing_owner'));
+        }
+
+        $schema->define('notes')->ownedBy(7)
+            ->field(Field::INT('id')->generated())->create();
+        $id = $registry->getTableId('notes');
+        self::assertNotNull($id);
+        $schema->addField('notes', Field::VARCHAR('body', 255)->nullable());
+        $schema->addField('notes', $schema->field('obsolete', 'string')->nullable()->build());
+        $schema->renameField('notes', 'body', 'content');
+        $schema->dropField('notes', 'obsolete');
+        $schema->renameSource('notes', 'package_notes');
+        self::assertSame($id, $registry->getTableId('package_notes'));
+        self::assertNull($registry->getTableId('notes'));
+
+        $schema->define('note_tags')->ownedBy(7)
+            ->field($schema->field('id', 'integer')->build())
+            ->field($schema->field('note_id', 'integer')->build())
+            ->primaryKey('id')
+            ->foreignKey('note_tags_note', ['note_id'], 'package_notes', ['id'])
+            ->create();
+        $schema->define('other_notes')->ownedBy(8)
+            ->field($schema->field('id', 'integer')->build())->primaryKey('id')->create();
+        self::assertSame(1, $database->source('package_notes')->insert(['content' => 'Keep until cleanup']));
+        $database->source('note_tags')->insert(['id' => 1, 'note_id' => 1]);
+        $schema->define('awt_storage')
+            ->field($schema->field('id', 'integer')->build())
+            ->field($schema->field('path', 'string')->build())
+            ->field($schema->field('ownerId', 'integer')->build())
+            ->field($schema->field('ownerType', 'string')->build())
+            ->primaryKey('id')->create();
+        $ownedFile = $this->config . '/owned-file';
+        $otherFile = $this->config . '/other-file';
+        file_put_contents($ownedFile, 'remove');
+        file_put_contents($otherFile, 'keep');
+        $database->source('awt_storage')->insert(['id' => 1, 'path' => $ownedFile, 'ownerId' => 7, 'ownerType' => 'package']);
+        $database->source('awt_storage')->insert(['id' => 2, 'path' => $otherFile, 'ownerId' => 7, 'ownerType' => 'user']);
+
+        $fresh = DataBase::open(dbms: DBMS::configure($config));
+        self::assertNotSame($database->connection(), $fresh->connection());
+        self::assertNull($fresh->schema()->definition('package_notes'));
+        $registry = new SourceRegistry($fresh);
+        self::assertSame(['package_notes', 'note_tags'], $registry->findByOwner(7));
+        $columns = $fresh->source(SourceRegistry::COLUMNS)->whereEquals('table_id', $id)->orderByAscending('id')->get();
+        self::assertSame(['id', 'content'], array_column($columns, 'column_name'));
+        self::assertSame(['integer', 'string'], array_column($columns, 'column_type'));
+
+        $verifyOrder = $this->createMock(IPackageCleanup::class);
+        $verifyOrder->expects(self::once())->method('clean')->with(7, 'Notes')->willReturnCallback(
+            static function () use ($fresh, $registry): array {
+                self::assertFalse($fresh->schema()->sourceExists('package_notes'));
+                self::assertFalse($fresh->schema()->sourceExists('note_tags'));
+                self::assertSame([], $registry->findByOwner(7));
+                self::assertNotNull($fresh->source('awt_package')->whereEquals('id', 7)->first());
+                return [];
+            },
+        );
+        $uninstaller = new PackageUninstaller([$verifyOrder, new StorageCleanup($fresh, new LocalFileSystemService())], $fresh);
+        self::assertTrue($uninstaller->uninstall(7), implode("\n", $uninstaller->getErrors()));
+        self::assertNull($fresh->source('awt_package')->whereEquals('id', 7)->first());
+        self::assertSame(['other_notes'], $registry->findByOwner(8));
+        self::assertTrue($fresh->schema()->sourceExists('other_notes'));
+        self::assertSame([], $fresh->source(SourceRegistry::COLUMNS)->whereEquals('table_id', $id)->get());
+        self::assertFileDoesNotExist($ownedFile);
+        self::assertFileExists($otherFile);
+        self::assertSame([['id' => 2]], $fresh->source('awt_storage')->select(['id'])->get());
+
+        $freshSchema = $fresh->schema();
+        $freshSchema->define('external_notes')
+            ->field($freshSchema->field('id', 'integer')->build())
+            ->field($freshSchema->field('note_id', 'integer')->build())
+            ->primaryKey('id')
+            ->foreignKey('external_notes_note', ['note_id'], 'other_notes', ['id'])
+            ->create();
+        $fresh->source('other_notes')->insert(['id' => 1]);
+        $fresh->source('external_notes')->insert(['id' => 1, 'note_id' => 1]);
+        $retry = new PackageUninstaller([], $fresh);
+        self::assertFalse($retry->uninstall(8));
+        self::assertSame(['other_notes'], $registry->findByOwner(8));
+        self::assertNotNull($fresh->source('awt_package')->whereEquals('id', 8)->first());
+        $freshSchema->drop('external_notes');
+        self::assertTrue($retry->uninstall(8), implode("\n", $retry->getErrors()));
+    }
+
     public function testFailedBundledIndexLeavesSqliteFieldAndCatalogUnchanged(): void
     {
         $db = DBMS::configure(['default' => ['options' => ['path' => ':memory:']]])->open();
@@ -470,9 +638,7 @@ final class DBMSTest extends TestCase
             ->addColumn(ColumnCreator::TEXT('column_type'))
             ->createTable('awt_table_structure'));
 
-        $cache = $this->createStub(ICache::class);
-        $cache->method('get')->willReturn(false);
-        $registry = new TableRegistry(new DatabaseManager(cache: $cache));
+        $registry = new TableRegistry(new DataBase($db));
         $wizard = new TableWizard(42, registry: $registry);
         self::assertTrue($wizard
             ->addColumn(ColumnCreator::INT('id')->autoIncrement())

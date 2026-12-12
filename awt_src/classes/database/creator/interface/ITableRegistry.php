@@ -13,7 +13,7 @@ namespace database\creator\interface;
  * framework can query structural information without relying on
  * INFORMATION_SCHEMA, which is not available in all configurations.
  *
- * All registry mutations are performed through DatabaseManager so they
+ * All registry mutations use the database connection so they
  * benefit from the same caching and invalidation system as the rest of the
  * application.
  */

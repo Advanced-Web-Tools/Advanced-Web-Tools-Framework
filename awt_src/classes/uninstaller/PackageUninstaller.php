@@ -2,11 +2,7 @@
 
 namespace uninstaller;
 
-use database\creator\table\TableRegistry;
-use database\creator\table\TableSchemaProvider;
-use database\DatabaseManager;
-use database\provider\DatabaseProvider;
-use package\facade\PackageFacade;
+use dbms\facade\DataBase;
 use uninstaller\cleanup\PackageFilesCleanup;
 use uninstaller\cleanup\ResourceCleanup;
 use uninstaller\cleanup\StorageCleanup;
@@ -14,32 +10,25 @@ use uninstaller\cleanup\TableCleanup;
 use uninstaller\interfaces\IPackageCleanup;
 use uninstaller\interfaces\IPackageUninstaller;
 use vfs\storage\services\LocalFileSystemService;
-use vfs\storage\StorageRepository;
 
-/**
- * Self-wiring facade. Package and dependency records are left to the caller.
- * Every cleanup is attempted; false means getErrors() contains failures.
- */
+/** Removes package-owned tables before deleting the package record. */
 class PackageUninstaller implements IPackageUninstaller
 {
     private array $errors = [];
     private array $steps;
-    private PackageFacade $packageFacade;
+    private readonly DataBase $database;
 
-    /**
-     * @param IPackageCleanup[]|null $steps Override or extend cleanup collaborators.
-     */
+    /** @param list<IPackageCleanup>|null $steps Cleanup steps to run after removing package-owned tables. */
     public function __construct(
         ?array $steps = null,
-        ?PackageFacade $packageFacade = null,
+        ?DataBase $database = null,
         string $packageRoot = PACKAGES,
     ) {
-        $this->packageFacade = $packageFacade ?? new PackageFacade();
+        $this->database = $database ?? new DataBase();
         $this->steps = $steps ?? [
-            new StorageCleanup(new StorageRepository(), new LocalFileSystemService()),
+            new StorageCleanup($this->database, new LocalFileSystemService()),
             new PackageFilesCleanup($packageRoot),
             new ResourceCleanup($packageRoot),
-            new TableCleanup(new TableRegistry(new DatabaseManager()), new TableSchemaProvider(new DatabaseProvider())),
         ];
         foreach ($this->steps as $step) {
             if (!$step instanceof IPackageCleanup) {
@@ -55,14 +44,23 @@ class PackageUninstaller implements IPackageUninstaller
             if ($id <= 0) {
                 throw new \InvalidArgumentException('Package ID must be positive.');
             }
-            $package = $this->packageFacade->getPackageById($id);
-            $name = $package->getName();
+            $packages = $this->database->source('awt_package')->whereEquals('id', $id);
+            $package = $packages->select(['name'])->first();
+            $name = $package['name'] ?? throw new \OutOfBoundsException("Package with ID {$id} not found.");
             if ($name === '' || $name === '.' || $name === '..' || strpbrk($name, "/\\\0") !== false) {
                 throw new \InvalidArgumentException('Invalid package directory name.');
             }
-            if (!$package->deleteModel()) throw new \RuntimeException('Failed to delete package record.');
         } catch (\Throwable $error) {
             $this->errors[] = 'Package lookup: ' . $error->getMessage();
+            return false;
+        }
+
+        try {
+            $this->errors = (new TableCleanup($this->database))->clean($id, $name);
+        } catch (\Throwable $error) {
+            $this->errors[] = 'Package tables: ' . $error->getMessage();
+        }
+        if ($this->errors !== []) {
             return false;
         }
 
@@ -75,7 +73,15 @@ class PackageUninstaller implements IPackageUninstaller
                 $this->errors[] = get_class($step) . ': ' . $error->getMessage();
             }
         }
+        if ($this->errors !== []) {
+            return false;
+        }
 
+        try {
+            $this->database->source('awt_package')->whereEquals('id', $id)->delete();
+        } catch (\Throwable $error) {
+            $this->errors[] = 'Package record: ' . $error->getMessage();
+        }
 
         return $this->errors === [];
     }

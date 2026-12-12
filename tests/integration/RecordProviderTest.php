@@ -9,7 +9,6 @@ use database\provider\SqlRecordProvider;
 use fixtures\DocumentRecordProvider;
 use fixtures\DocumentRecordService;
 use fixtures\SqlRecordService;
-use model\Model;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
@@ -19,7 +18,7 @@ final class RecordProviderTest extends TestCase
 {
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testRegisteredProviderSupportsModelsWithStringKeys(): void
+    public function testRegisteredLegacyProviderSupportsRecordsWithStringKeys(): void
     {
         $root = dirname(__DIR__, 2);
         $config = sys_get_temp_dir() . '/awt-records-' . bin2hex(random_bytes(8));
@@ -53,24 +52,17 @@ final class RecordProviderTest extends TestCase
             DocumentRecordProvider::$query = $query;
 
             self::assertInstanceOf(DocumentRecordProvider::class, new RecordProvider());
-            $model = new class extends Model {
-                public ?string $model_source = 'articles';
-                public ?string $id_column = '_id';
-            };
-
-            $model->title = 'Draft';
-            self::assertSame($id, $model->saveModel());
-            $model->selectByID($id);
-            self::assertSame($id, $model->getKey());
-            $model->title = 'Published';
-            self::assertTrue($model->save());
-            self::assertTrue($model->deleteModel());
+            $records = new DatabaseManager();
+            self::assertSame($id, $records->from('articles')->insert(['title' => 'Draft'])->executeInsert());
+            self::assertSame($id, $records->from('articles')->where(['_id' => $id])->first()['_id']);
+            self::assertTrue($records->from('articles')->where(['_id' => $id])->update(['title' => 'Published']));
+            self::assertTrue($records->from('articles')->where(['_id' => $id])->delete());
 
             $independentQuery = $this->createMock(IRecordQuery::class);
             $query->expects(self::once())->method('newQuery')->with(true)->willReturn($independentQuery);
             $independentQuery->expects(self::once())->method('source')->with('notes');
             $independentQuery->expects(self::once())->method('get')->with(1, null)->willReturn([['text' => 'Hello']]);
-            $reader = (new DatabaseManager())->useConnectionFrom($model);
+            $reader = (new DatabaseManager())->useConnectionFrom($records);
             self::assertSame(['text' => 'Hello'], $reader->from('notes')->first());
 
             $reloaded = new ServiceRepository();

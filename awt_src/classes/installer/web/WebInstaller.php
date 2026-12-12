@@ -265,9 +265,17 @@ final class WebInstaller
                     if ($setting['name'] === 'Hostname Path' && $value !== '' && (!str_starts_with($value, '/') || str_starts_with($value, '//') || preg_match('/[?#\\\\\x00-\x20]/', $value))) throw new \InvalidArgumentException('Use a website path such as / or /my-site/.');
                 }
                 $this->beginOperation('settings');
-                foreach ($this->settings() as $setting) {
-                    (new \database\DatabaseManager())->table('awt_setting')->where(['id' => $setting['id'], 'package_id' => 1])->update(['value' => $this->text($values, $setting['name'], false)]);
-                }
+                $settings = $this->settings();
+                $database = $this->installer->database();
+                $filters = $database->connection()->filters();
+                $database->transaction(function () use ($database, $filters, $settings, $values): void {
+                    foreach ($settings as $setting) {
+                        $database->source('awt_setting')->where($filters::allOf(
+                            $filters::eq('id', $setting['id']),
+                            $filters::eq('package_id', 1),
+                        ))->update(['value' => $this->text($values, $setting['name'], false)]);
+                    }
+                });
                 $this->state['configuration']['website_name'] = $name;
                 $this->state['configuration']['host_path'] = $this->text($values, 'Hostname Path') ?: '/';
                 $this->state['step'] = 4;
@@ -276,7 +284,7 @@ final class WebInstaller
                 if (($input['skip_admin'] ?? false) === true) {
                     if ($this->profile()->requiresAdmin()) throw new \InvalidArgumentException('AWT CMS needs an administrator account.');
                     $this->beginOperation('administrator');
-                    $this->pdo->exec('DELETE FROM awt_admin');
+                    $this->clearAdministrators();
                     $this->state['admin_created'] = false;
                 } else {
                     $admin = [];
@@ -286,8 +294,8 @@ final class WebInstaller
                     if ($admin['password'] !== $this->text($input, 'password_confirmation', false)) throw new \InvalidArgumentException('Your passwords do not match.');
                     foreach (['email', 'username', 'firstname', 'lastname'] as $key) if (strlen($admin[$key]) > 255) throw new \InvalidArgumentException('Account fields must be 255 characters or fewer.');
                     $this->beginOperation('administrator');
-                    (new \database\provider\DatabaseProvider())->transaction(function () use ($admin): void {
-                        $this->pdo->exec('DELETE FROM awt_admin');
+                    $this->installer->database()->transaction(function () use ($admin): void {
+                        $this->clearAdministrators();
                         $this->installer->createAdmin($admin);
                     });
                     $this->state['admin_created'] = true;
@@ -311,10 +319,19 @@ final class WebInstaller
         }
     }
 
+    private function clearAdministrators(): void
+    {
+        $database = $this->installer->database();
+        $filters = $database->connection()->filters();
+        $database->source('awt_admin')->where($filters::not($filters::isNull('id')))->delete();
+    }
+
     private function settings(): array
     {
         if ($this->pdo === null || $this->state['step'] < 3 || ($this->state['rollback_error'] ?? false)) return $this->state['settings_cache'] ?? [];
-        return $this->state['settings_cache'] = $this->pdo->query('SELECT id, name, value, value_type, category FROM awt_setting WHERE package_id = 1 ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+        return $this->state['settings_cache'] = $this->installer->database()->source('awt_setting')
+            ->select(['id', 'name', 'value', 'value_type', 'category'])
+            ->whereEquals('package_id', 1)->orderByAscending('id')->get();
     }
 
     private function installPackages(array $input): void

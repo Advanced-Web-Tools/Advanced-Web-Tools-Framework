@@ -4,6 +4,7 @@ namespace dbms\provider\sql;
 use dbms\exceptions\FieldException;
 use dbms\exceptions\QueryException;
 use dbms\exceptions\SourceException;
+use dbms\interfaces\IAffectedRows;
 use dbms\interfaces\IFieldDefinition;
 use dbms\interfaces\IIdentityField;
 use dbms\interfaces\IQuery;
@@ -15,7 +16,7 @@ use PDO;
 use PDOException;
 use PDOStatement;
 
-class SqlAdapter implements ISqlAdapter, IPdoConnection, ISchemaEditor, ISqlSchemaStatements
+class SqlAdapter implements ISqlAdapter, IPdoConnection, ISchemaEditor, ISqlSchemaStatements, IAffectedRows
 {
     private readonly SqlSchema $schema;
     private readonly SchemaCatalog $catalog;
@@ -67,6 +68,9 @@ class SqlAdapter implements ISqlAdapter, IPdoConnection, ISchemaEditor, ISqlSche
         $definition = $this->sources->findSource($source);
         $record = SqlValues::prepare($definition, $data, true);
         $key = count($definition?->primaryKeyFields ?? []) === 1 ? $definition->primaryKeyFields[0] : null;
+        if ($definition === null && $this->driver === 'pgsql') {
+            $key = $this->postgresPrimaryKey($source);
+        }
         $returning = $key !== null && $this->driver !== 'mysql' ? $key : null;
         $statement = $this->execute($this->compiler->insert($source, $record, $returning));
 
@@ -87,13 +91,29 @@ class SqlAdapter implements ISqlAdapter, IPdoConnection, ISchemaEditor, ISqlSche
 
     public function update(IQuery $query, array $data): void
     {
+        $this->updateRows($query, $data);
+    }
+
+    public function updateRows(IQuery $query, array $data): int
+    {
         $data = SqlValues::prepare($this->sources->findSource($query->source), $data, false);
-        $this->execute($this->compiler->update($query, $data))->closeCursor();
+        $statement = $this->execute($this->compiler->update($query, $data));
+        $count = $statement->rowCount();
+        $statement->closeCursor();
+        return $count;
     }
 
     public function delete(IQuery $query): void
     {
-        $this->execute($this->compiler->delete($query))->closeCursor();
+        $this->deleteRows($query);
+    }
+
+    public function deleteRows(IQuery $query): int
+    {
+        $statement = $this->execute($this->compiler->delete($query));
+        $count = $statement->rowCount();
+        $statement->closeCursor();
+        return $count;
     }
 
     public function pdo(): PDO { return $this->pdo; }
@@ -266,6 +286,18 @@ class SqlAdapter implements ISqlAdapter, IPdoConnection, ISchemaEditor, ISqlSche
             }
         }
         throw new SourceException("Index {$name} does not belong to {$source}.");
+    }
+
+    private function postgresPrimaryKey(string $source): ?string
+    {
+        $key = $this->scalar(
+            'SELECT attribute.attname FROM pg_index
+             JOIN pg_attribute attribute ON attribute.attrelid = indrelid AND attribute.attnum = indkey[0]
+             WHERE indrelid = to_regclass(?) AND indisprimary AND indnkeyatts = 1',
+            [$this->compiler->identifier($source)],
+        );
+
+        return is_string($key) ? $key : null;
     }
 
     private function scalar(string $sql, array $bindings): mixed

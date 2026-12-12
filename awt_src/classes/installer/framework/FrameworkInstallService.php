@@ -3,9 +3,11 @@
 namespace installer\framework;
 
 use admin\model\AdminModel;
-use database\creator\ColumnCreator;
-use database\creator\TableWizard;
-use exception\AWTException;
+use dbms\DBMS;
+use dbms\facade\DataBase;
+use dbms\facade\Field;
+use dbms\interfaces\ISourceManager;
+use dbms\source\SourceRegistry;
 use package\model\InstalledPackage;
 use PDO;
 use setting\Config;
@@ -16,6 +18,7 @@ class FrameworkInstallService
 {
     private string $name;
     private string $hostpath;
+    private ?DataBase $database = null;
 
     public function assertAvailable(): void
     {
@@ -88,7 +91,14 @@ class FrameworkInstallService
         if (!$this->testDbConfig($configuration['host'], $configuration['database_name'], $configuration['username'], $configuration['password'], $configuration['database_type'])) {
             throw new \RuntimeException('Could not connect to the database. Check its name, host, and credentials.');
         }
-        return $GLOBALS['shared']['DBEngine']['PDO'];
+        $pdo = $GLOBALS['shared']['DBEngine']['PDO'];
+        $this->database = DataBase::open(dbms: DBMS::configure(['default' => ['options' => ['pdo' => $pdo]]]));
+        return $pdo;
+    }
+
+    public function database(): DataBase
+    {
+        return $this->database ??= new DataBase();
     }
 
     /** @param array{email: string, password: string, username: string, firstname: string, lastname: string} $data */
@@ -175,55 +185,41 @@ class FrameworkInstallService
     }
 
 
-    private function migrate(): void {
-        $this->migratePackageTable();
-        $this->migrateTableInfo();
-        $this->migrateTableStructure();
-        $this->migrateStorageTable();
-        $this->migrateSettings();
-        $this->migrateAdmin();
+    private function migrate(): void
+    {
+        $schema = $this->database()->schema();
+        if (!$schema instanceof ISourceManager) {
+            throw new \RuntimeException('Installation requires a database source manager.');
+        }
+
+        $this->migratePackageTable($schema);
+        (new SourceRegistry($this->database()))->install();
+        $this->migrateStorageTable($schema);
+        $this->migrateSettings($schema);
+        $this->migrateAdmin($schema);
     }
 
-    private function migratePackageTable(): void {
-        $id = ColumnCreator::INT("id", 255)->autoIncrement()->primary()->unique();
-        $name = ColumnCreator::VARCHAR("name", 255)->index();
-        $description = ColumnCreator::TEXT("description")->nullable();
-        $icon = ColumnCreator::TEXT("icon")->nullable();
-        $preview_image = ColumnCreator::TEXT("preview_image")->nullable();
-        $license = ColumnCreator::VARCHAR("license", 255)->nullable();
-        $license_url = ColumnCreator::VARCHAR("license_url", 255)->nullable();
-        $author = ColumnCreator::VARCHAR("author", 128);
-        $version = ColumnCreator::VARCHAR("version", 128);
-        $minimum_awt_version = ColumnCreator::VARCHAR("minimum_awt_version", 128);
-        $maximum_awt_version = ColumnCreator::VARCHAR("maximum_awt_version", 128)->nullable();
-        $dependencies = ColumnCreator::TEXT("dependencies")->nullable();
-        $type = ColumnCreator::TINYINT("type", 1)->default(1);
-        $system_package = ColumnCreator::TINYINT("system_package", 1)->default(0);
-        $status = ColumnCreator::TINYINT("status", 1)->default(0);
-        $installation_date = ColumnCreator::DATETIME("installation_date")->default("CURRENT_TIMESTAMP");
-
-
-        $wizard = new TableWizard();
-        $wizard->headless();
-        $wizard->addColumn($id);
-        $wizard->addColumn($name);
-        $wizard->addColumn($description);
-        $wizard->addColumn($icon);
-        $wizard->addColumn($preview_image);
-        $wizard->addColumn($license);
-        $wizard->addColumn($license_url);
-        $wizard->addColumn($author);
-        $wizard->addColumn($version);
-        $wizard->addColumn($minimum_awt_version);
-        $wizard->addColumn($maximum_awt_version);
-        $wizard->addColumn($dependencies);
-        $wizard->addColumn($type);
-        $wizard->addColumn($system_package);
-        $wizard->addColumn($status);
-        $wizard->addColumn($installation_date);
-        $res = $wizard->createTable("awt_package");
-        if(!$res)
-            throw new AWTException(new \Exception("Failed to create table awt_package"));
+    private function migratePackageTable(ISourceManager $schema): void
+    {
+        $defaults = $this->database()->connection()->fieldDefaults();
+        $schema->define('awt_package')
+            ->field(Field::INT('id')->generated())
+            ->field(Field::VARCHAR('name', 255)->index())
+            ->field(Field::TEXT('description')->nullable()->default($defaults::null()))
+            ->field(Field::TEXT('icon')->nullable()->default($defaults::null()))
+            ->field(Field::TEXT('preview_image')->nullable()->default($defaults::null()))
+            ->field(Field::VARCHAR('license', 255)->nullable()->default($defaults::null()))
+            ->field(Field::VARCHAR('license_url', 255)->nullable()->default($defaults::null()))
+            ->field(Field::VARCHAR('author', 128))
+            ->field(Field::VARCHAR('version', 128))
+            ->field(Field::VARCHAR('minimum_awt_version', 128))
+            ->field(Field::VARCHAR('maximum_awt_version', 128)->nullable()->default($defaults::null()))
+            ->field(Field::TEXT('dependencies')->nullable()->default($defaults::null()))
+            ->field(Field::INT('type')->default($defaults::integer(1)))
+            ->field(Field::INT('system_package')->default($defaults::integer(0)))
+            ->field(Field::INT('status')->default($defaults::integer(0)))
+            ->field(Field::DATETIME('installation_date')->default($defaults::dateTime()))
+            ->create();
 
         $package = new InstalledPackage();
         $version = FrameworkVersion::current();
@@ -239,58 +235,41 @@ class FrameworkInstallService
         $package->setLicenseUrl("https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/blob/main/LICENSE");
         $package->setType("0");
         $package->setSystem(true);
-        $package->saveModel();
+        if ((int) $package->saveModel() !== 1) {
+            throw new \RuntimeException('Could not create the framework package with ID 1.');
+        }
     }
 
-    private function migrateStorageTable(): void {
-        $id = ColumnCreator::INT("id")->autoIncrement()->primary()->unique();
-        $name = ColumnCreator::VARCHAR("name", 255)->index();
-        $path = ColumnCreator::TEXT("path");
-        $url = ColumnCreator::TEXT("url")->nullable();
-        $size = ColumnCreator::INT("size")->default(0);
-        $lastModified = ColumnCreator::INT("lastModified")->default(0);
-        $middleware = ColumnCreator::VARCHAR("middleware", 255)->nullable();
-        $ownerId = ColumnCreator::INT("ownerId")->nullable()->foreignKey("awt_package", "id", "CASCADE", "CASCADE")->index();
-        $ownerType = ColumnCreator::VARCHAR("ownerType", 255)->nullable();
-
-        $wizard = new TableWizard(1);
-        $wizard->addColumn($id);
-        $wizard->addColumn($name);
-        $wizard->addColumn($path);
-        $wizard->addColumn($url);
-        $wizard->addColumn($size);
-        $wizard->addColumn($lastModified);
-        $wizard->addColumn($middleware);
-        $wizard->addColumn($ownerId);
-        $wizard->addColumn($ownerType);
-        $wizard->createTable("awt_storage");
+    private function migrateStorageTable(ISourceManager $schema): void
+    {
+        $defaults = $this->database()->connection()->fieldDefaults();
+        $schema->define('awt_storage')->ownedBy(1)
+            ->field(Field::INT('id')->generated())
+            ->field(Field::VARCHAR('name', 255)->index())
+            ->field(Field::TEXT('path'))
+            ->field(Field::TEXT('url')->nullable()->default($defaults::null()))
+            ->field(Field::INT('size')->default($defaults::integer(0)))
+            ->field(Field::INT('lastModified')->default($defaults::integer(0)))
+            ->field(Field::VARCHAR('middleware', 255)->nullable()->default($defaults::null()))
+            ->field(Field::INT('ownerId')->nullable()->default($defaults::null())->index())
+            ->field(Field::VARCHAR('ownerType', 255)->nullable()->default($defaults::null()))
+            ->foreignKey('fk_awt_storage_owner', ['ownerId'], 'awt_package', ['id'], 'CASCADE', 'CASCADE')
+            ->create();
     }
 
-    private function migrateTableInfo(): void {
-        $id = ColumnCreator::INT("id", 255)->autoIncrement()->primary()->unique();
-        $name = ColumnCreator::VARCHAR("name", 255)->index();
-        $creation_date = ColumnCreator::DATETIME("creation_date")->default("CURRENT_TIMESTAMP");
-        $creator = ColumnCreator::INT("creator", 255)->nullable()->foreignKey("awt_package", "id", "CASCADE", "CASCADE")->index();
-        TableWizard::create(0)->headless()->addColumn($id)->addColumn($name)->addColumn($creation_date)->addColumn($creator)->createTable("awt_table");
-    }
-
-    private function migrateTableStructure(): void {
-        $id = ColumnCreator::INT("id", 255)->autoIncrement()->primary()->unique();
-        $table_id = ColumnCreator::INT("table_id", 255)->foreignKey("awt_table", "id", "CASCADE", "CASCADE")->index();
-        $column_name = ColumnCreator::VARCHAR("column_name", 255);
-        $column_type = ColumnCreator::VARCHAR("column_type", 255);
-        TableWizard::create(0)->headless()->addColumn($id)->addColumn($table_id)->addColumn($column_name)->addColumn($column_type)->createTable("awt_table_structure");
-    }
-
-    private function migrateSettings(): void {
-        $id = ColumnCreator::INT("id", 255)->autoIncrement()->primary()->unique();
-        $package_id = ColumnCreator::INT("package_id", 255)->nullable()->foreignKey("awt_package", "id", "CASCADE", "CASCADE")->index();
-        $name = ColumnCreator::VARCHAR("name", 255)->index();
-        $value_type = ColumnCreator::VARCHAR("value_type", 16)->default("text");
-        $value = ColumnCreator::VARCHAR("value", 255);
-        $required_permission_level = ColumnCreator::INT("required_permission_level", 255)->default(0);
-        $category = ColumnCreator::VARCHAR("category", 255)->default("Miscellaneous");
-        TableWizard::create(1)->addColumn($id)->addColumn($package_id)->addColumn($name)->addColumn($value_type)->addColumn($value)->addColumn($required_permission_level)->addColumn($category)->createTable("awt_setting");
+    private function migrateSettings(ISourceManager $schema): void
+    {
+        $defaults = $this->database()->connection()->fieldDefaults();
+        $schema->define('awt_setting')->ownedBy(1)
+            ->field(Field::INT('id')->generated())
+            ->field(Field::INT('package_id')->nullable()->default($defaults::null())->index())
+            ->field(Field::VARCHAR('name', 255)->index())
+            ->field(Field::VARCHAR('value_type', 16)->default($defaults::string('text')))
+            ->field(Field::VARCHAR('value', 255))
+            ->field(Field::INT('required_permission_level')->default($defaults::integer(0)))
+            ->field(Field::VARCHAR('category', 255)->default($defaults::string('Miscellaneous')))
+            ->foreignKey('fk_awt_setting_package', ['package_id'], 'awt_package', ['id'], 'CASCADE', 'CASCADE')
+            ->create();
 
         $s = new Settings();
         $s->createSetting(1, "Website Name", $this->name, 0, "text", "General");
@@ -314,18 +293,20 @@ class FrameworkInstallService
 
     }
 
-    private function migrateAdmin(): void {
-        $id = ColumnCreator::INT("id", 255)->autoIncrement()->primary()->unique();
-        $username = ColumnCreator::VARCHAR("username", 255)->unique()->index();
-        $password = ColumnCreator::VARCHAR("password", 255);
-        $email = ColumnCreator::VARCHAR("email", 255)->unique()->index();
-        $profile_picture = ColumnCreator::VARCHAR("profile_picture", 255)->nullable();
-        $firstname = ColumnCreator::VARCHAR("firstname", 255);
-        $lastname = ColumnCreator::VARCHAR("lastname", 255);
-        $permission_level = ColumnCreator::INT("permission_level", 255)->default(0);
-        $last_logged_ip = ColumnCreator::VARCHAR("last_logged_ip", 255)->nullable();
-        $token = ColumnCreator::VARCHAR("token", 255);
-        TableWizard::create(1)->addColumn($id)->addColumn($username)->addColumn($password)->addColumn($email)->addColumn($firstname)->addColumn($lastname)->addColumn($permission_level)->addColumn($token)->addColumn($profile_picture)->addColumn($last_logged_ip)->createTable("awt_admin");
+    private function migrateAdmin(ISourceManager $schema): void
+    {
+        $defaults = $this->database()->connection()->fieldDefaults();
+        $schema->define('awt_admin')->ownedBy(1)
+            ->field(Field::INT('id')->generated())
+            ->field(Field::VARCHAR('username', 255)->unique())
+            ->field(Field::VARCHAR('password', 255))
+            ->field(Field::VARCHAR('email', 255)->unique())
+            ->field(Field::VARCHAR('firstname', 255))
+            ->field(Field::VARCHAR('lastname', 255))
+            ->field(Field::INT('permission_level')->default($defaults::integer(0)))
+            ->field(Field::VARCHAR('token', 255))
+            ->field(Field::VARCHAR('profile_picture', 255)->nullable()->default($defaults::null()))
+            ->field(Field::VARCHAR('last_logged_ip', 255)->nullable()->default($defaults::null()))
+            ->create();
     }
-
 }

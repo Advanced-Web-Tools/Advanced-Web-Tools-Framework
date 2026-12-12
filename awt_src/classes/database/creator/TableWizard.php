@@ -11,12 +11,13 @@ use database\creator\interface\ITableSchemaProvider;
 use database\creator\table\TableRegistry;
 use database\creator\table\TableSchemaProvider;
 use database\DatabaseDialect;
-use database\DatabaseManager;
 use database\provider\DatabaseProvider;
 use dbms\DBMS;
+use dbms\facade\DataBase;
 use dbms\interfaces\IDatabaseConnection;
 use dbms\interfaces\ISourceManager;
 use dbms\provider\sql\ISqlSchemaStatements;
+use dbms\source\SourceRegistry;
 use LogicException;
 use ReflectionClass;
 
@@ -28,16 +29,18 @@ class TableWizard
     private bool $headless = false;
     private ?IDatabaseConnection $connection = null;
     private readonly ?ITableSchemaProvider $schema;
+    private readonly ITableRegistry $registry;
 
     public function __construct(
         private readonly int $creatorId = 0,
         ?ITableSchemaProvider $schema = null,
-        private readonly ITableRegistry $registry = new TableRegistry(new DatabaseManager()),
+        ?ITableRegistry $registry = null,
     ) {
         if ($schema === null && (new ReflectionClass(TableSchemaProvider::class))->getName() !== TableSchemaProvider::class) {
             $schema = new TableSchemaProvider(new DatabaseProvider());
         }
         $this->schema = $schema;
+        $this->registry = $registry ?? new SourceRegistry(new DataBase());
     }
 
     public function headless(): self
@@ -73,7 +76,10 @@ class TableWizard
             }
         } else {
             $mapping = new LegacyColumnMapping($this->connection());
-            $blueprint = $manager->define($tableName)->ownedBy($this->headless ? null : $this->creatorId);
+            $blueprint = $manager->define($tableName);
+            if (!$this->headless && $this->registry instanceof SourceRegistry && $this->creatorId > 0) {
+                $blueprint->ownedBy($this->creatorId);
+            }
             $primaryKey = [];
             foreach ($definitions as $definition) {
                 $blueprint->field($mapping->field($definition));
@@ -92,10 +98,15 @@ class TableWizard
             $blueprint->primaryKey(...$primaryKey)->create();
         }
 
-        if (!$this->headless) {
-            $tableId = $this->registry->registerTable($tableName, $this->creatorId);
-            foreach ($definitions as $definition) {
-                $this->registry->registerColumn($tableId, $definition->name, $definition->type);
+        if (!$this->headless && !$this->registry->tableExists($tableName)) {
+            if ($this->registry instanceof SourceRegistry) {
+                $columns = array_column($definitions, 'type', 'name');
+                $this->registry->registerSource($tableName, $this->creatorId, $columns);
+            } else {
+                $tableId = $this->registry->registerTable($tableName, $this->creatorId);
+                foreach ($definitions as $definition) {
+                    $this->registry->registerColumn($tableId, $definition->name, $definition->type);
+                }
             }
         }
         return true;
@@ -114,7 +125,7 @@ class TableWizard
             return false;
         }
 
-        if ($registered) {
+        if ($registered && $this->registry->tableExists($tableName)) {
             $this->registry->unregisterTable($tableName);
         }
         return true;
@@ -140,11 +151,13 @@ class TableWizard
             }
         }
 
-        if ($registered && $this->registry instanceof ITableRenamingRegistry) {
-            $this->registry->renameTable($from, $to);
-        } elseif ($registered) {
-            $this->registry->unregisterTable($from);
-            $this->registry->registerTable($to, $this->creatorId);
+        if ($registered && $this->registry->tableExists($from)) {
+            if ($this->registry instanceof ITableRenamingRegistry) {
+                $this->registry->renameTable($from, $to);
+            } else {
+                $this->registry->unregisterTable($from);
+                $this->registry->registerTable($to, $this->creatorId);
+            }
         }
         return true;
     }
@@ -173,7 +186,7 @@ class TableWizard
 
         if (!$this->headless && $this->registryAvailable()) {
             $tableId = $this->registry->getTableId($tableName);
-            if ($tableId !== null) {
+            if ($tableId !== null && !$this->registry->columnExists($tableName, $definition->name)) {
                 $this->registry->registerColumn($tableId, $definition->name, $definition->type);
             }
         }
@@ -304,6 +317,9 @@ class TableWizard
 
     private function registryAvailable(): bool
     {
+        if ($this->registry instanceof SourceRegistry) {
+            return $this->registry->isAvailable();
+        }
         $manager = $this->manager();
         return !$this->registry instanceof TableRegistry || $manager === null
             || ($manager->sourceExists('awt_table') && $manager->sourceExists('awt_table_structure'));
