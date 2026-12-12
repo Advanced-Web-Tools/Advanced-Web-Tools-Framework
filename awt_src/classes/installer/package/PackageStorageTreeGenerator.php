@@ -109,7 +109,7 @@ class PackageStorageTreeGenerator implements IPackageStorageTreeGenerator
                 $this->repository->create($entry);
             } else {
                 $entry->id = $previous->id;
-                $entry->setModelId($previous->id);
+                $entry->setSelectorValue($previous->id);
                 $changed = false;
                 foreach (['name', 'path', 'url', 'size', 'middleware', 'lastModified', 'ownerId', 'ownerType'] as $field) {
                     $before = $previous->$field;

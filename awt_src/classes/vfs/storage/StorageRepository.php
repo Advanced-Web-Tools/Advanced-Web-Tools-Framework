@@ -2,8 +2,7 @@
 
 namespace vfs\storage;
 
-use database\DatabaseManager;
-use model\exceptions\ModelCRUDException;
+use dbms\facade\DataBase;
 use vfs\storage\interfaces\IStorageRepository;
 use vfs\storage\enums\EOwnerType;
 
@@ -16,11 +15,11 @@ use vfs\storage\enums\EOwnerType;
  */
 class StorageRepository implements IStorageRepository
 {
-    private DatabaseManager $database;
+    private DataBase $database;
 
-    public function __construct(?DatabaseManager $database = null)
+    public function __construct(?DataBase $database = null)
     {
-        $this->database = $database ?? new DatabaseManager();
+        $this->database = $database ?? new DataBase();
     }
 
     // ----------------------------------------------------------------
@@ -30,8 +29,7 @@ class StorageRepository implements IStorageRepository
     public function fetchAll(): array
     {
         $rows = $this->database
-            ->table('awt_storage')
-            ->select()
+            ->source('awt_storage')
             ->get();
 
         return $this->hydrateCollection($rows);
@@ -39,17 +37,16 @@ class StorageRepository implements IStorageRepository
 
     public function fetchById(int $id): StorageEntry
     {
-        $rows = $this->database->table('awt_storage')->select()->where(['id' => $id])->get(1);
-        if ($rows === []) throw new \OutOfBoundsException("Storage entry not found: {$id}");
-        return $this->hydrateCollection($rows)[0];
+        $row = $this->database->source('awt_storage')->whereEquals('id', $id)->first();
+        if ($row === null) throw new \OutOfBoundsException("Storage entry not found: {$id}");
+        return $this->hydrate($row);
     }
 
     public function fetchByOwner(int $ownerId): array
     {
         $rows = $this->database
-            ->table('awt_storage')
-            ->select()
-            ->where(['ownerId' => $ownerId])
+            ->source('awt_storage')
+            ->whereEquals('ownerId', $ownerId)
             ->get();
 
         return $this->hydrateCollection($rows);
@@ -58,9 +55,8 @@ class StorageRepository implements IStorageRepository
     public function fetchByName(string $name): array
     {
         $rows = $this->database
-            ->table('awt_storage')
-            ->select()
-            ->where(['name' => $name])
+            ->source('awt_storage')
+            ->whereEquals('name', $name)
             ->get();
 
         return $this->hydrateCollection($rows);
@@ -69,9 +65,8 @@ class StorageRepository implements IStorageRepository
     public function fetchByOwnerType(EOwnerType $ownerType): array
     {
         $rows = $this->database
-            ->table('awt_storage')
-            ->select()
-            ->where(['ownerType' => $ownerType->value])
+            ->source('awt_storage')
+            ->whereEquals('ownerType', $ownerType->value)
             ->get();
 
         return $this->hydrateCollection($rows);
@@ -79,10 +74,10 @@ class StorageRepository implements IStorageRepository
 
     public function fetchByOwnerTypeAndOwner(EOwnerType $ownerType, int $ownerId): array
     {
+        $filters = $this->database->connection()->filters();
         $rows = $this->database
-            ->table('awt_storage')
-            ->select()
-            ->where(['ownerType' => $ownerType->value, 'ownerId' => $ownerId])
+            ->source('awt_storage')
+            ->where($filters::allOf($filters::eq('ownerType', $ownerType->value), $filters::eq('ownerId', $ownerId)))
             ->get();
 
         return $this->hydrateCollection($rows);
@@ -90,57 +85,58 @@ class StorageRepository implements IStorageRepository
 
     public function fetchByOwnerAndName(int $ownerId, string $name): ?StorageEntry
     {
-        $rows = $this->database
-            ->table('awt_storage')
-            ->select()
-            ->where(['ownerId' => $ownerId, 'name' => $name])
-            ->get();
+        $filters = $this->database->connection()->filters();
+        $row = $this->database->source('awt_storage')
+            ->where($filters::allOf($filters::eq('ownerId', $ownerId), $filters::eq('name', $name)))
+            ->first();
 
-        if (empty($rows)) {
-            return null;
-        }
-
-        return $this->hydrateCollection($rows)[0];
+        return $row === null ? null : $this->hydrate($row);
     }
 
-    /**
-     * @throws ModelCRUDException
-     */
     public function create(StorageEntry $entry): StorageEntry
     {
         $oldId = $entry->id;
         $oldUrl = $entry->url;
+        $oldSelector = $entry->selectorValue;
         try {
-            return $this->database->transaction(function () use ($entry, $oldUrl): StorageEntry {
-                $id = $this->database->table('awt_storage')->insert($this->data($entry))->executeInsert();
+            $this->database->transaction(function () use ($entry, $oldUrl): void {
+                $id = $this->database->source('awt_storage')->insert($this->data($entry));
                 if ($id === null) throw new \RuntimeException('Failed to register storage entry.');
-                $entry->id = $id;
+                $entry->id = (int) $id;
                 $entry->setUrl($oldUrl);
                 // Explicit URLs were persisted by the insert; only generated URLs need an update.
                 if ($entry->url !== $oldUrl && !$this->update($entry)) {
                     throw new \RuntimeException('Failed to persist storage URL.');
                 }
-                $entry->setModelId($id);
-                return $entry;
             });
         } catch (\Throwable $e) {
             $entry->id = $oldId;
             $entry->url = $oldUrl;
-            if ($oldId !== null) $entry->setModelId($oldId);
+            $entry->setSelectorValue($oldSelector);
             throw $e;
         }
+
+        $entry->useDatabase($this->database)->setSelectorValue($entry->id);
+        return $entry;
     }
 
     public function update(StorageEntry $entry): bool
     {
         if ($entry->id === null) throw new \LogicException('Cannot update an unregistered storage entry.');
-        return $this->database->table('awt_storage')->where(['id' => $entry->id])->update($this->data($entry));
+        $query = $this->database->source('awt_storage')->whereEquals('id', $entry->id);
+        return $this->database->updateMatching($query, $this->data($entry));
     }
 
     public function delete(StorageEntry $entry): bool
     {
         if ($entry->id === null) return false;
-        return $this->database->table('awt_storage')->where(['id' => $entry->id])->delete();
+        $query = $this->database->source('awt_storage')->whereEquals('id', $entry->id);
+        if (!$this->database->deleteMatching($query)) {
+            return false;
+        }
+
+        $entry->setSelectorValue(null);
+        return true;
     }
 
     private function data(StorageEntry $entry): array
@@ -165,9 +161,14 @@ class StorageRepository implements IStorageRepository
      */
     private function hydrateCollection(array $rows): array
     {
-        return array_map(
-            fn(array $row): StorageEntry => (new StorageEntry())->useConnectionFrom($this->database)->hydrateRow($row, 'awt_storage', 'id'),
-            $rows
-        );
+        return array_map($this->hydrate(...), $rows);
+    }
+
+    private function hydrate(array $row): StorageEntry
+    {
+        $entry = new StorageEntry(database: $this->database);
+        $entry->fromArray($row);
+        $entry->setSelectorValue($row['id']);
+        return $entry;
     }
 }

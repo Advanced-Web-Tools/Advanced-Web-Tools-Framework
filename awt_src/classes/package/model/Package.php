@@ -2,9 +2,7 @@
 
 namespace package\model;
 
-use JsonException;
-use model\exceptions\ModelCreationException;
-use model\exceptions\ModelCRUDException;
+use dbms\facade\DataBase;
 use model\Model;
 use object\ObjectCollection;
 use package\dependency\Dependency;
@@ -35,21 +33,13 @@ class Package extends Model
     public array|string|null $dependencies = [];
     public ?ObjectCollection $dependenciesCollection;
 
-    /**
-     * @throws ModelCreationException
-     */
-    public function __construct(?int $id = null)
+    public array $blacklistedProperties = ['dependenciesCollection'];
+
+    public function __construct(?int $id = null, ?DataBase $database = null)
     {
         $this->dependenciesCollection = new ObjectCollection();
-        $this->dependenciesCollection->setStrictType(Dependency::class)->setKey("name");
-        $this->paramBlackList("dependenciesCollection");
-
-        parent::__construct();
-
-        if ($id !== null) {
-            $this->selectByID($id, "awt_package");
-        }
-
+        $this->dependenciesCollection->setStrictType(Dependency::class)->setKey('name');
+        parent::__construct($id, 'awt_package', database: $database);
     }
 
     public function getStoreId(): ?string { return $this->store_id; }
@@ -231,40 +221,14 @@ class Package extends Model
         }
     }
 
-    /**
-     * @throws JsonException
-     */
-    private function encodeDependencies(): void
+    protected function persistenceAttributes(): array
     {
-        if (is_array($this->dependencies)) {
-            $this->dependencies = json_encode($this->dependencies, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $data = parent::persistenceAttributes();
+        $data['dependencies'] = json_encode($this->getDependencies(), JSON_THROW_ON_ERROR);
+        $data['system_package'] = (int) $this->system_package;
+        if (isset($data['status'])) {
+            $data['status'] = (int) $data['status'];
         }
+        return $data;
     }
-
-    /**
-     * @throws ModelCRUDException
-     * @throws JsonException
-     */
-    public function saveModel(): int|null
-    {
-        $dependencies = $this->getDependencies();
-        $this->encodeDependencies();
-        $this->model_source = "awt_package";
-        try { return parent::saveModel(); }
-        finally { $this->dependencies = $dependencies; }
-    }
-
-    /**
-     * @throws ModelCRUDException
-     * @throws JsonException
-     */
-    public function save(): bool
-    {
-        $dependencies = $this->getDependencies();
-        $this->encodeDependencies();
-        try { return parent::save(); }
-        finally { $this->dependencies = $dependencies; }
-    }
-
-
 }

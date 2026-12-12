@@ -2,58 +2,61 @@
 
 namespace model;
 
-use database\DatabaseManager;
+use dbms\facade\DataBase;
 use object\ObjectCollection;
 
-abstract class ModelCollection extends DatabaseManager implements \IteratorAggregate, \Countable
+abstract class ModelCollection implements \IteratorAggregate, \Countable
 {
     private string $model;
+    private string $collectionTable;
+    private DataBase $database;
     public ObjectCollection $obCollection;
 
-    public function __construct(string $table = "")
+    public function __construct(string $table = '', ?DataBase $database = null)
     {
-        parent::__construct();
-
+        $this->database = $database ?? new DataBase();
         $this->model = $this->getModel();
-        if (!is_subclass_of($this->model, Model::class)) throw new \InvalidArgumentException('Collection model must extend Model.');
-        if ($table === "") {
-            $table = $this->getTable();
+        if (!is_subclass_of($this->model, Model::class)) {
+            throw new \InvalidArgumentException('Collection model must extend Model.');
         }
 
-        $this->collectionTable = $table;
-        $results = $this->table($table)->select()->get();
-
+        $this->collectionTable = $table === '' ? $this->getTable() : $table;
+        $key = $this->createModel()->selectorField ?? 'id';
         $this->obCollection = new ObjectCollection();
-        $key = $this->createModel()->id_column ?? 'id';
         $this->obCollection->setKey($key)->setStrictType(Model::class);
 
-        foreach ($results as $result) {
-            $model = $this->createModel($result);
-            $model->model_source = $table;
-            $this->obCollection->add($model);
+        foreach ($this->database->source($this->collectionTable)->get() as $row) {
+            $this->obCollection->add($this->createModel($row));
         }
-
         $this->obCollection->sortByKey();
-
     }
 
     abstract public function getModel(): string;
 
     protected function createModel(?array $data = null): Model
     {
-        $model = (new $this->model(null))->useConnectionFrom($this);
-        if ($data !== null) $model->hydrateRow($data, $this->collectionTable, $model->id_column ?? 'id');
+        $model = (new $this->model(null))->useDatabase($this->database);
+        if ($data !== null) {
+            $model->setSource($this->collectionTable);
+            $model->fromArray($data);
+            $model->setSelectorValue($data[$model->selectorField] ?? null);
+        }
+
         return $model;
     }
 
-    private string $collectionTable = '';
-    public function getIterator(): \Traversable { yield from $this->obCollection->toArray(); }
-    public function count(): int { return count($this->obCollection->toArray()); }
+    public function getIterator(): \Traversable
+    {
+        yield from $this->obCollection->toArray();
+    }
+
+    public function count(): int
+    {
+        return count($this->obCollection->toArray());
+    }
 
     protected function getTable(): string
     {
-        $model = $this->createModel();
-
-        return $model->inferTableName();
+        return $this->createModel()->source;
     }
 }

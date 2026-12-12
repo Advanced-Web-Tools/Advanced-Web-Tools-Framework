@@ -2,7 +2,7 @@
 
 namespace vfs\storage\strategies;
 
-use database\DatabaseManager;
+use dbms\facade\DataBase;
 use vfs\storage\interfaces\IFileSystemService;
 use vfs\storage\interfaces\IOwnerStorageStrategy;
 use vfs\storage\interfaces\IStorageRepository;
@@ -36,9 +36,9 @@ class PackageOwnerStorageStrategy implements IOwnerStorageStrategy
             throw new \InvalidArgumentException('Owner name must be a single directory name.');
         }
         if ($entry->getOwnerId() === null) {
-            $rows = (new DatabaseManager())->table('awt_package')->select(['id'])->where(['name' => $ownerName])->get(1);
-            if ($rows === []) throw new \OutOfBoundsException("Package not found: {$ownerName}");
-            $entry->setOwnerId($rows[0]['id']);
+            $package = (new DataBase())->source('awt_package')->select(['id'])->whereEquals('name', $ownerName)->first();
+            if ($package === null) throw new \OutOfBoundsException("Package not found: {$ownerName}");
+            $entry->setOwnerId($package['id']);
         }
         $directory = rtrim($this->storageBasePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
             . self::PACKAGES_DIR . DIRECTORY_SEPARATOR . $ownerName;

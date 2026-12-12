@@ -4,6 +4,7 @@ namespace package\model\service;
 
 use package\model\InstalledPackage;
 use package\model\repository\interfaces\IPackageRepository;
+use package\model\repository\PackageRepository;
 use package\model\service\interface\IPackageService;
 
 class PackageService implements IPackageService
@@ -69,12 +70,10 @@ class PackageService implements IPackageService
 
     private function mapPackage(array $data): InstalledPackage
     {
-        $package = new InstalledPackage();
-        $data['dependencies'] = $data['dependencies'] ?? [];
-        if ($this->repository instanceof \database\DatabaseManager) {
-            $package->useConnectionFrom($this->repository);
-        }
-        $package->hydrateRow($data, 'awt_package', 'id');
+        $database = $this->repository instanceof PackageRepository ? $this->repository->database() : null;
+        $package = new InstalledPackage(database: $database);
+        $package->fromArray($data);
+        $package->setSelectorValue($data['id'] ?? null);
         $package->createDependencyCollection();
         return $package;
     }

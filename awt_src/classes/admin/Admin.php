@@ -57,10 +57,7 @@ class Admin extends AdminModel
      */
     public function checkPermission(int $level): bool
     {
-        if($this->getParam("permission_level") <= $level) {
-            return true;
-        }
-        return false;
+        return isset($this->permission_level) && $this->permission_level <= $level;
     }
 
     /**

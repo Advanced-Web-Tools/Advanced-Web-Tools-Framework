@@ -2,30 +2,31 @@
 
 namespace setting;
 
-use database\DatabaseManager;
+use dbms\facade\DataBase;
 use setting\model\SettingModel;
 
 class Settings
 {
-    private DatabaseManager $database;
+    private DataBase $database;
     private array $settings;
-    public function __construct()
+    public function __construct(?DataBase $database = null)
     {
-        $this->database = new DatabaseManager();
+        $this->database = $database ?? new DataBase();
         $this->settings = [];
     }
 
     public function fetchSettings(): self
     {
-        $result = $this->database->
-        table("awt_setting")->
-        select(["awt_setting.id", "awt_package.name AS package_name", "awt_setting.package_id", "awt_setting.name", "awt_setting.value", "awt_setting.value_type", "awt_setting.category", "awt_setting.required_permission_level"])->
-        join("awt_package", "awt_package.id = awt_setting.package_id")->
-        where(["1" => 1])->
-        get();
+        $result = $this->database->source('awt_setting')
+            ->with('awt_package', 'id', 'awt_setting.package_id')
+            ->select([
+                'awt_setting.id', 'package_name' => 'awt_package.name', 'awt_setting.package_id',
+                'awt_setting.name', 'awt_setting.value', 'awt_setting.value_type',
+                'awt_setting.category', 'awt_setting.required_permission_level',
+            ])->get();
 
         foreach ($result as $setting) {
-            $this->settings[$setting["id"]] = new SettingModel($setting["id"], $setting["package_name"], $setting);
+            $this->settings[$setting["id"]] = new SettingModel($setting["id"], $setting["package_name"], $setting, $this->database);
         }
 
         return $this;
@@ -59,19 +60,21 @@ class Settings
     {
 
 
-        $res = $this->database->table("awt_setting")->select(["id"])->where(["package_id" => $package_id, "name" => $name])->get();
-
-        if($res !== null && count($res) > 0)
+        $filters = $this->database->connection()->filters();
+        $existing = $this->database->source('awt_setting')->select(['id'])
+            ->where($filters::allOf($filters::eq('package_id', $package_id), $filters::eq('name', $name)))
+            ->first();
+        if ($existing !== null) {
             return 0;
+        }
 
-        return $this->database->table("awt_setting")->insert([
-            "package_id" => $package_id,
-            "name" => $name,
-            "value" => $value,
-            "value_type" => $value_type,
-            "category" => $category,
-            "required_permission_level" => $perm
-        ])->executeInsert();
+        return (int) $this->database->source('awt_setting')->insert([
+            'package_id' => $package_id,
+            'name' => $name,
+            'value' => $value,
+            'value_type' => $value_type,
+            'category' => $category,
+            'required_permission_level' => $perm,
+        ]);
     }
-
 }
