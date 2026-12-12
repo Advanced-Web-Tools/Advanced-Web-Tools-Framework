@@ -30,6 +30,7 @@ final class RecordProviderTest extends TestCase
         try {
             require_once CLASSES . 'service/interfaces/IServiceProvider.php';
             require_once CLASSES . 'service/interfaces/IServiceRepository.php';
+            require_once CLASSES . 'service/ServiceProviderBase.php';
             require_once CLASSES . 'service/ServiceRepository.php';
             require_once CLASSES . 'database/interface/IRecordProvider.php';
             require_once dirname(__DIR__) . '/fixtures/RecordProvider.php';
@@ -74,6 +75,9 @@ final class RecordProviderTest extends TestCase
         } finally {
             if (is_file($config . '/services')) {
                 unlink($config . '/services');
+            }
+            if (is_file($config . '/services.lock')) {
+                unlink($config . '/services.lock');
             }
             rmdir($config);
         }

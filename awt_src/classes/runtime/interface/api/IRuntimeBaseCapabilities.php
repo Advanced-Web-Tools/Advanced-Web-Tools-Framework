@@ -92,6 +92,9 @@ interface IRuntimeBaseCapabilities
 
     public function removeServiceProvider(IServiceProvider $provider): void;
 
+    /** Removes all services registered by the named runtime package. */
+    public function removeServiceByProviderName(string $providerName): bool;
+
     /**
      * Add a automation job to the runtime.
      * Only works if `ERuntimeFlags::AUTOMATION_PROVIDER` is set.

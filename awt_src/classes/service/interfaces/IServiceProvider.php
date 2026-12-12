@@ -19,7 +19,7 @@ interface IServiceProvider
 {
 
     /**
-     * Returns the name of the service provider.
+     * Returns the name of the service.
      *
      * @return string
      */
@@ -44,4 +44,18 @@ interface IServiceProvider
      * */
 
     public static function getReplaceNamespace(): string;
+
+    /** Sets the name of the runtime package that registered the service. */
+    public function setProviderName(string $providerName): void;
+
+    /** Returns the runtime package name, or an empty string when it is unknown. */
+    public function getProviderName(): string;
+
+    /** Runs when the service is explicitly disabled. Must tolerate retries. */
+    public function onDisable(): void;
+
+    /** Runs during package uninstall before its files are deleted. Must tolerate retries. */
+    public function onUninstall(): void;
+
+    public function onEnable(): void;
 }

@@ -3,6 +3,8 @@
 namespace uninstaller;
 
 use dbms\facade\DataBase;
+use package\model\repository\PackageRepository;
+use package\model\service\PackageService;
 use uninstaller\cleanup\PackageFilesCleanup;
 use uninstaller\cleanup\ResourceCleanup;
 use uninstaller\cleanup\StorageCleanup;
@@ -61,6 +63,13 @@ class PackageUninstaller implements IPackageUninstaller
             $this->errors[] = 'Package tables: ' . $error->getMessage();
         }
         if ($this->errors !== []) {
+            return false;
+        }
+
+        try {
+            (new PackageService(new PackageRepository($this->database)))->uninstallPackageServices($id);
+        } catch (\Throwable $error) {
+            $this->errors[] = 'Package services: ' . $error->getMessage();
             return false;
         }
 

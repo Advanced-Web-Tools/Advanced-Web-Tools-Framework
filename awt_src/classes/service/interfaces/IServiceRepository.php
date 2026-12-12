@@ -20,6 +20,8 @@ interface IServiceRepository
     public function getServices(): array;
     public function getService(string $serviceName): ?IServiceProvider;
     public function removeService(string $serviceName): bool;
+    /** Removes all services registered by this provider. Returns whether any were removed. */
+    public function removeServiceByProviderName(string $providerName): bool;
     public function addService(IServiceProvider $service): bool;
     public static function getStoragePath(): string;
     public function saveServices(): bool;
