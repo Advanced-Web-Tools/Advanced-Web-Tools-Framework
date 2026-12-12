@@ -74,6 +74,19 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"tag={version}\n")
 
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ctype, curl, dom, fileinfo, filter, mbstring, pdo_sqlite, readline, zip
+          tools: composer:v2
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Run all PHPUnit tests
+        run: vendor/bin/phpunit
+
       - name: Create ZIP without a wrapper folder
         env:
           VERSION_TAG: ${{ steps.version.outputs.tag }}
