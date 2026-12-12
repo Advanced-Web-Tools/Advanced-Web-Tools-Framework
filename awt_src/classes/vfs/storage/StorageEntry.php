@@ -2,7 +2,7 @@
 
 namespace vfs\storage;
 
-use model\exceptions\ModelCreationException;
+use dbms\facade\DataBase;
 use model\Model;
 use vfs\storage\enums\EOwnerType;
 
@@ -15,7 +15,7 @@ use vfs\storage\enums\EOwnerType;
  */
 class StorageEntry extends Model
 {
-    public ?int        $id;
+    public ?int        $id = null;
     public ?string     $name = null;
     public ?string     $path = null;
     public ?string     $url = null;
@@ -23,20 +23,20 @@ class StorageEntry extends Model
     public ?string     $middleware = null;
     public ?int        $lastModified = 0;
     public ?int        $ownerId = null;
-    public string|EOwnerType $ownerType = EOwnerType::USER;
+    public string|EOwnerType|null $ownerType = EOwnerType::USER;
 
-    /**
-     * @throws ModelCreationException
-     */
-    public function __construct(?int $id = null)
+    public function __construct(?int $id = null, ?DataBase $database = null)
     {
-        parent::__construct();
+        parent::__construct($id, 'awt_storage', database: $database);
+    }
 
-        $this->id = $id;
-        $this->model_source = 'awt_storage';
-        if ($this->id !== null) {
-            $this->selectByID($this->id, 'awt_storage');
+    protected function persistenceAttributes(): array
+    {
+        $data = parent::persistenceAttributes();
+        if ($this->ownerType instanceof EOwnerType) {
+            $data['ownerType'] = $this->ownerType->value;
         }
+        return $data;
     }
 
     // ----------------------------------------------------------------
@@ -111,7 +111,7 @@ class StorageEntry extends Model
 
     public function getOwnerType(): ?EOwnerType
     {
-        return $this->ownerType instanceof EOwnerType ? $this->ownerType : EOwnerType::from($this->ownerType);
+        return is_string($this->ownerType) ? EOwnerType::from($this->ownerType) : $this->ownerType;
     }
 
     public function getMiddleware(): ?string

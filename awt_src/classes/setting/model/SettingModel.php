@@ -2,12 +2,13 @@
 
 namespace setting\model;
 
+use dbms\facade\DataBase;
 use model\Model;
 
 class SettingModel extends Model
 {
     public int $id;
-    public int $package_id;
+    public ?int $package_id;
     public string $package_name;
     public string $name;
     public mixed $value;
@@ -16,51 +17,19 @@ class SettingModel extends Model
     public ?string $constName = null;
     public int $required_permission_level = 1;
 
-    public function __construct(int $id, string $package_name, array $data)
+    public array $blacklistedProperties = ['constName', 'package_name'];
+
+    public function __construct(int $id, string $package_name, array $data, ?DataBase $database = null)
     {
-        parent::__construct();
-
-        $this->model_source = "awt_setting";
-
-        $this->model_id = $id;
-
-        $this->id_column = "id";
-
-        $this->id = $id;
-
-        $this->name = $data["name"];
-
-        $this->value = $data["value"];
-
-        $this->category = $data["category"];
-
-        $this->package_id = $data["package_id"];
-
-        $this->value_type = $data["value_type"];
-
-        $this->required_permission_level = $data["required_permission_level"];
-
-        $this->package_name = $package_name;
-
-        $this->paramBlackList("constName");
-        $this->paramBlackList("type");
-        $this->paramBlackList("package_name");
-    }
-
-    private function convertType(): void
-    {
-        $this->type = match ($this->type) {
-            "text" => "string",
-            "number" => "int",
-            default => "string",
-        };
+        parent::__construct(source: 'awt_setting', database: $database);
+        $this->fromArray(['id' => $id, 'package_name' => $package_name] + $data);
+        $this->setSelectorValue($id);
     }
 
     public function setValue(mixed $value): self
     {
+        $this->db->source($this->source)->whereEquals('id', $this->id)->update(['value' => $value]);
         $this->value = $value;
-
-        $this->table("awt_setting")->where(["id" => $this->id])->update(["value" => $value]);
 
         return $this;
     }
@@ -69,7 +38,7 @@ class SettingModel extends Model
     {
         $this->constName = strtoupper(str_replace(" ", "_", strtoupper($this->package_name)) . "_" . str_replace(" ", "_", strtoupper($this->name)));
 
-        if (!defined($this->constName)) {
+        if (!defined("SETT_" . $this->constName)) {
             define("SETT_" . $this->constName, $this->getObject());
         }
 

@@ -11,6 +11,8 @@
 namespace admin\model;
 
 use admin\AdminPassword;
+use dbms\exceptions\DBMSException;
+use dbms\facade\DataBase;
 
 use model\Model;
 
@@ -43,39 +45,26 @@ class AdminModel extends Model
         "Author",
     ];
 
-    public function __construct(?int $id = null, bool $manual = false)
-    {
-        parent::__construct();
+    public ?array $hiddenProperties = ['password', 'token'];
+    public array $blacklistedProperties = ['role'];
 
-        if (is_null($id) && !$manual) {
+    public function __construct(?int $id = null, bool $manual = false, ?DataBase $database = null)
+    {
+        if ($id === null && !$manual) {
             SessionHandler::start();
-            if (SessionHandler::exists("admin") && isset(SessionHandler::get("admin")["id"])) {
-                $this->id = (int)SessionHandler::get("admin")["id"];
-            }
+            $id = isset(SessionHandler::get('admin')['id']) ? (int) SessionHandler::get('admin')['id'] : null;
         }
 
-        if (!$manual) {
-            $this->selectByID($id, "awt_admin");
-            $this->username = $this->getParam("username");
-            $this->profile_picture = $this->getParam("profile_picture");
-            $this->permission_level = $this->getParam("permission_level");
-            $this->role = $this->roles[$this->permission_level];
-            $this->password = $this->getParam("password");
-
+        parent::__construct($manual ? null : $id, 'awt_admin', database: $database);
+        if (isset($this->permission_level)) {
+            $this->setRole();
         }
-
-        $this->paramBlackList("role");
     }
 
-    protected function hiddenAttributes(): array
-    {
-        return ['password', 'token'];
-    }
-
-    public function setID(int $id)
+    public function setID(int $id): self
     {
         $this->id = $id;
-        $this->model_id = $id;
+        $this->setSelectorValue($id);
         return $this;
     }
 
@@ -113,7 +102,7 @@ class AdminModel extends Model
 
     public function setRole(): self
     {
-        $this->role = $this->roles[$this->permission_level];
+        $this->role = $this->roles[$this->permission_level] ?? null;
         return $this;
     }
 
@@ -144,18 +133,31 @@ class AdminModel extends Model
 
     public function changePassword(string $oldPassword, string $newPassword): bool
     {
-        if (isset($this->password) && AdminPassword::verify($oldPassword, $this->password)) {
-            return $this->setPassword($newPassword)->save();
+        if ($this->selectorValue === null || !isset($this->password)
+            || !AdminPassword::verify($oldPassword, $this->password)) {
+            return false;
         }
-        return false;
+
+        $filters = $this->db->connection()->filters();
+        $query = $this->db->source($this->source)->where($filters::allOf(
+            $filters::eq('id', (int) $this->selectorValue),
+            $filters::eq('password', $this->password),
+        ));
+        $hash = AdminPassword::hash($newPassword);
+        if (!$this->db->updateMatching($query, ['password' => $hash])) {
+            return false;
+        }
+
+        $this->password = $hash;
+        return true;
     }
 
-    public function register(): int|bool
+    public function register(): int|false
     {
         try {
-            $this->model_source = "awt_admin";
-            return $this->saveModel();
-        } catch (\PDOException $e) {
+            $id = $this->save();
+            return $id === null ? false : (int) $id;
+        } catch (DBMSException) {
             return false;
         }
     }

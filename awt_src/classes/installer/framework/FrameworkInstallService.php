@@ -104,7 +104,7 @@ class FrameworkInstallService
     /** @param array{email: string, password: string, username: string, firstname: string, lastname: string} $data */
     public function createAdmin(array $data): void
     {
-        $admin = new AdminModel(null, true);
+        $admin = new AdminModel(manual: true, database: $this->database());
         $admin->setEmail($data['email']);
         $admin->setUsername($data['username']);
         $admin->setFirstname($data['firstname']);
@@ -221,9 +221,8 @@ class FrameworkInstallService
             ->field(Field::DATETIME('installation_date')->default($defaults::dateTime()))
             ->create();
 
-        $package = new InstalledPackage();
+        $package = new InstalledPackage(database: $this->database());
         $version = FrameworkVersion::current();
-        $package->setId(1);
         $package->setName("AWT");
         $package->setVersion($version);
         $package->setAuthor("ElStefanos");
@@ -233,9 +232,9 @@ class FrameworkInstallService
         $package->setLicense("GNU General Public License v3.0");
         $package->setIcon("https://github-production-user-asset-6210df.s3.amazonaws.com/46761434/562472824-0aff0cb0-4993-446b-b66e-f6d18350cd45.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20261006%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261006T130115Z&X-Amz-Expires=300&X-Amz-Signature=0ac601e919a6bd74e81bb8e05fccd12f916d8952a3a542b594bd30da7b35b608&X-Amz-SignedHeaders=host&response-content-type=image%2Fpng");
         $package->setLicenseUrl("https://github.com/Advanced-Web-Tools/Advanced-Web-Tools-Framework/blob/main/LICENSE");
-        $package->setType("0");
+        $package->setType(0);
         $package->setSystem(true);
-        if ((int) $package->saveModel() !== 1) {
+        if ((int) $package->save() !== 1) {
             throw new \RuntimeException('Could not create the framework package with ID 1.');
         }
     }
@@ -271,7 +270,7 @@ class FrameworkInstallService
             ->foreignKey('fk_awt_setting_package', ['package_id'], 'awt_package', ['id'], 'CASCADE', 'CASCADE')
             ->create();
 
-        $s = new Settings();
+        $s = new Settings($this->database());
         $s->createSetting(1, "Website Name", $this->name, 0, "text", "General");
         $s->createSetting(1, "Hostname Path", $this->hostpath, 0, "text", "General");
         $s->createSetting(1, "Session HTTPS Only", 'true', 0, "boolean", "Security");

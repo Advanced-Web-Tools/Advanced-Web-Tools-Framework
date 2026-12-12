@@ -10,39 +10,8 @@
 
 namespace admin;
 
-use /**
- * Class DatabaseManager
- *
- * Manages database connections, queries, and transactions. Provides
- * functionality to interact with the database in a structured and
- * organized manner.
- *
- * Responsibilities:
- * - Establishing and managing connections to the database.
- * - Executing database queries.
- * - Managing transactions (commit, rollback).
- * - Handling database errors and exceptions.
- * - Providing utilities for prepared statements and parameter binding.
- */
-    database\DatabaseManager;
-use /**
- * Class SessionHandler
- *
- * Handles session management operations, including reading, writing, updating,
- * and destroying session data. Implements session handling according to PHP's
- * session handler interface to allow custom session storage.
- *
- * Responsibilities:
- * - Read session data from the storage.
- * - Write updated session data to the storage.
- * - Delete session data upon session expiration or destruction.
- * - Manage session lifecycle.
- *
- * Usage:
- * This handler can be registered using session_set_save_handler() for
- * custom session handling mechanisms.
- */
-    session\SessionHandler;
+use dbms\facade\DataBase;
+use session\SessionHandler;
 
 /**
  * Handles administrative authentication within the system.
@@ -56,13 +25,13 @@ final class AdminAuthentication extends SessionHandler
     private string $userName;
     private string $password;
 
-    private DatabaseManager $database;
+    private DataBase $database;
 
     /**
      * Constructor method for AdminAuthentication.
      *
      * Initializes the userName and password properties and creates
-     * a new instance of DatabaseManager for database interactions.
+     * a new instance of DataBase for database interactions.
      *
      * @param string $userName The username of the administrator.
      * @param string $password The password of the administrator.
@@ -71,7 +40,7 @@ final class AdminAuthentication extends SessionHandler
     {
         $this->userName = $userName;
         $this->password = $password;
-        $this->database = new DatabaseManager();
+        $this->database = new DataBase();
     }
 
     /**
@@ -87,37 +56,34 @@ final class AdminAuthentication extends SessionHandler
      */
     public function authenticate(): bool
     {
-        $result = $this->database->table("awt_admin")
-            ->select()
-            ->where([
-                'username' => $this->userName,
-            ])
-            ->get();
-        if (!empty($result) && AdminPassword::verify($this->password, $result[0]['password'])) {
-
-            if (AdminPassword::needsRehash($result[0]['password'])) {
-                if (!$this->database->table("awt_admin")
-                    ->where(['id' => $result[0]['id'], 'password' => $result[0]['password']])
-                    ->update(['password' => AdminPassword::hash($this->password)])) {
-                    return false;
-                }
-            }
-
-            self::start();
-            self::set('admin', [
-                'id' => $result[0]['id'],
-                'username' => $result[0]['username'],
-                'permission' => $result[0]['permission_level'],
-                'token' => $result[0]['token'],
-            ]);
-
-
-            $this->database->table("awt_admin")->where(["id" => $result[0]['id']])->update(["last_logged_ip" => $_SERVER['REMOTE_ADDR']]);
-
-            return true;
+        $admin = $this->database->source('awt_admin')->whereEquals('username', $this->userName)->first();
+        if ($admin === null || !AdminPassword::verify($this->password, $admin['password'])) {
+            return false;
         }
 
-        return false;
-    }
+        if (AdminPassword::needsRehash($admin['password'])) {
+            $password = AdminPassword::hash($this->password);
+            $filters = $this->database->connection()->filters();
+            $query = $this->database->source('awt_admin')->where($filters::allOf(
+                $filters::eq('id', $admin['id']),
+                $filters::eq('password', $admin['password']),
+            ));
+            if (!$this->database->updateMatching($query, ['password' => $password])) {
+                return false;
+            }
+        }
 
+        self::start();
+        self::set('admin', [
+            'id' => $admin['id'],
+            'username' => $admin['username'],
+            'permission' => $admin['permission_level'],
+            'token' => $admin['token'],
+        ]);
+
+        $this->database->source('awt_admin')->whereEquals('id', $admin['id'])
+            ->update(['last_logged_ip' => $_SERVER['REMOTE_ADDR'] ?? null]);
+
+        return true;
+    }
 }
