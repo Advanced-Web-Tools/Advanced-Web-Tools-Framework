@@ -49,8 +49,8 @@ final readonly class PackageAssetLinks
             $package->setPreviewImage($links['preview_image']);
             $changed = true;
         }
-        if ($changed && !$package->save()) {
-            throw new \RuntimeException('Failed to persist package asset links.');
+        if ($changed) {
+            $package->update();
         }
     }
 }

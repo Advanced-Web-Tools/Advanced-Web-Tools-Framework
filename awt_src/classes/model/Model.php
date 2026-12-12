@@ -18,7 +18,7 @@ use PropertyHookType;
 use ReflectionClass;
 use ReflectionProperty;
 
-abstract class Model implements IModel
+class Model implements IModel
 {
     private const array INTERNAL_PROPERTIES = [
         'db', 'recordSelector', 'source', 'selectorField', 'selectorValue',
@@ -31,6 +31,9 @@ abstract class Model implements IModel
     private int|string|null $recordSelector = null;
 
     public string $source {
+        get {
+            return $this->source;
+        }
         set {
             if (!isset($this->source) || $this->source !== $value) {
                 $this->recordSelector = null;
@@ -40,6 +43,9 @@ abstract class Model implements IModel
     }
 
     public ?string $selectorField = 'id' {
+        get {
+            return $this->selectorField;
+        }
         set {
             if ($this->selectorField !== $value) {
                 $this->recordSelector = null;

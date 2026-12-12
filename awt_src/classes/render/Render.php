@@ -8,6 +8,7 @@ use Error;
 use event\EventDispatcher;
 use Exception;
 use render\events\RenderReadyEvent;
+use ReflectionClass;
 use Throwable;
 
 /**
@@ -25,6 +26,7 @@ class Render
     protected DOMDocument $dom;
     public EventDispatcher $eventDispatcher;
     public string $packageName;
+    private array $properties = [];
 
     /**
      * Creates a new DOMDocument instance and loads HTML content into it.
@@ -170,7 +172,42 @@ class Render
     protected function createBundleObjects(): void
     {
         foreach ($this->bundle as $key => $bundle) {
-            $this->{$key} = $bundle;
+            $this->__set((string) $key, $bundle);
         }
+    }
+
+    public function __set(string $name, mixed $value): void
+    {
+        if ($this->hasDeclaredProperty($name)) {
+            $this->{$name} = $value;
+            return;
+        }
+
+        $this->properties[$name] = $value;
+    }
+
+    public function __isset(string $name): bool
+    {
+        return $this->hasDeclaredProperty($name)
+            ? isset($this->{$name})
+            : isset($this->properties[$name]);
+    }
+
+    public function __get(string $name): mixed
+    {
+        return $this->hasDeclaredProperty($name)
+            ? ($this->{$name} ?? null)
+            : ($this->properties[$name] ?? null);
+    }
+
+    private function hasDeclaredProperty(string $name): bool
+    {
+        $class = new ReflectionClass($this);
+        if (!$class->hasProperty($name)) {
+            return false;
+        }
+
+        $property = $class->getProperty($name);
+        return !$property->isPrivate() && !$property->isStatic();
     }
 }
