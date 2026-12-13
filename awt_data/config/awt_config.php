@@ -1,6 +1,6 @@
 <?php
 const AWT_VERSION = "28.0.0";
-const DEBUG = true;
+const DEBUG = false;
 const SHOW_SQL_CONNECTIONS_CALLS = false;
 
 /**
@@ -11,8 +11,8 @@ const SHOW_SQL_CONNECTIONS_CALLS = false;
  *
  * In order for this to work please also set `DEBUG = true;`.
  */
-const REMOTE_INSTALL_FOR_DEVS = true;
-const DEV_SECRET = "123456789";
+const REMOTE_INSTALL_FOR_DEVS = false;
+const DEV_SECRET = "12345678";
 
 
 // Upload limits must be applied before PHP parses the request.
